@@ -6,7 +6,7 @@ The library is split into small layers. Each layer depends only on the layers ab
 
 | Layer | Responsibility |
 | --- | --- |
-| `lib/graph` | In-memory model (`Graph`, nodes, edges), shared `Point`/`GraphPosition` geometry, and node sizing helpers. |
+| `lib/graph` | In-memory model (`Graph`, nodes, edges), versioned JSON serialization/validation (`graph-serialization.ts`), shared `Point`/`GraphPosition` geometry, and node sizing helpers. |
 | `lib/layout` | ELK integration. `layoutGraph` converts a `Graph` into positioned nodes and orthogonal edge routes. |
 | `lib/rendering` | Pure rendering helpers: SVG edge paths, crossing hops, and route interpolation. |
 | `lib/dom` | Framework-free DOM event predicates shared by the app controllers and the custom elements. |

@@ -3,6 +3,7 @@ import { GraphContextMenu } from '../ui/graph-context-menu'
 import { GraphSelectionBar, type SelectionBarAction } from '../ui/graph-selection-bar'
 import { nodePositionFromCenter } from '../graph/node-geometry'
 import type { Graph, GraphPosition } from '../graph/graph'
+import { exportGraphJson, parseGraphJson, type GraphImportResult } from '../graph/graph-serialization'
 import type { LayoutAlgorithm, LayoutDirection } from '../layout/elk-layout'
 import { GraphCanvas } from './graph-canvas'
 import { GraphClipboard } from './graph-clipboard'
@@ -20,6 +21,7 @@ import { edgeFromPath, isEditablePath, isInteractivePath, nodeFromPath, nodeFrom
 /** How long the transient "Zoom N%" status stays before it is cleared. */
 const zoomStatusDurationMs = 1500
 const actionStatusDurationMs = 2200
+const maxImportFileSizeBytes = 5 * 1024 * 1024
 
 const layoutDirectionIcons: Record<LayoutDirection, string> = {
   DOWN: 'bi-arrow-down',
@@ -52,6 +54,8 @@ type GraphEditorAction =
 export interface GraphEditorOptions {
   /** Called after any undoable graph change, including undo and redo. */
   onGraphChange?: () => void
+  /** Default filename used when downloading an exported graph JSON file. */
+  exportFilename?: string
 }
 
 function requireElement<T extends Element>(root: ParentNode, selector: string): T {
@@ -73,6 +77,8 @@ export class GraphEditor {
   private readonly container: HTMLDivElement
   private readonly viewport: HTMLDivElement
   private readonly addNodeButton: HTMLButtonElement
+  private readonly exportGraphButton: HTMLButtonElement | null
+  private readonly importGraphButton: HTMLButtonElement | null
   private readonly showGraphButton: HTMLButtonElement
   private readonly toggleShortcutsButton: HTMLButtonElement
   private readonly closeShortcutsButton: HTMLButtonElement | null
@@ -92,8 +98,16 @@ export class GraphEditor {
   private readonly undoButton: HTMLButtonElement | null
   private readonly redoButton: HTMLButtonElement | null
   private readonly emptyAddButton: HTMLButtonElement | null
-  private readonly graphDump: HTMLPreElement
+  private readonly emptyImportButton: HTMLButtonElement | null
+  private readonly importGraphInput: HTMLInputElement | null
+  private readonly graphDump: HTMLElement
+  private readonly graphModalElement: HTMLElement
   private readonly graphModal: Modal
+  private readonly copyGraphJsonButton: HTMLButtonElement | null
+  private readonly downloadGraphJsonButton: HTMLButtonElement | null
+  private readonly importGraphFileButton: HTMLButtonElement | null
+  private readonly importGraphJsonButton: HTMLButtonElement | null
+  private readonly graphImportError: HTMLElement | null
   private readonly contextMenu: GraphContextMenu<GraphEditorAction>
   private readonly selectionBar?: GraphSelectionBar
   private readonly canvas: GraphCanvas
@@ -101,6 +115,7 @@ export class GraphEditor {
   private readonly history: GraphHistory
   private readonly clipboard: GraphClipboard
   private readonly onGraphChange: () => void
+  private readonly exportFilename: string
   private mounted = false
   private pendingAddNode = false
   private editingLabel = false
@@ -112,6 +127,7 @@ export class GraphEditor {
   private pendingLabelSnapshot?: GraphSnapshot
   private pasteHandledByEvent = false
   private pasteFallbackTimer?: number
+  private fileDragDepth = 0
   /** Touch-first devices get tap/long-press wording instead of mouse/keyboard hints. */
   private readonly coarsePointer = window.matchMedia('(hover: none), (pointer: coarse)').matches
   private readonly longPress = new LongPressDetector({
@@ -126,11 +142,14 @@ export class GraphEditor {
   ) {
     this.root = root
     this.onGraphChange = options.onGraphChange ?? (() => {})
+    this.exportFilename = options.exportFilename ?? 'graph.json'
     this.history = new GraphHistory(graph)
     this.clipboard = new GraphClipboard()
     this.container = requireElement(root, '#graph-canvas')
     this.viewport = requireElement(root, '#graph-viewport')
     this.addNodeButton = requireElement(root, '#add-node')
+    this.exportGraphButton = root.querySelector('#export-graph')
+    this.importGraphButton = root.querySelector('#import-graph')
     this.showGraphButton = requireElement(root, '#show-graph')
     this.toggleShortcutsButton = requireElement(root, '#toggle-shortcuts')
     this.closeShortcutsButton = root.querySelector('#close-shortcuts')
@@ -152,17 +171,16 @@ export class GraphEditor {
     this.undoButton = root.querySelector('#undo-last')
     this.redoButton = root.querySelector('#redo-last')
     this.emptyAddButton = root.querySelector('#empty-add-node')
+    this.emptyImportButton = root.querySelector('#empty-import-graph')
+    this.importGraphInput = root.querySelector('#import-graph-input')
     this.graphDump = requireElement(root, '#graph-dump')
-    this.graphModal = Modal.getOrCreateInstance(requireElement(root, '#graph-modal'))
-    const copyButton = root.querySelector<HTMLButtonElement>('#copy-graph-json')
-    copyButton?.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(this.graphDump.textContent ?? '')
-        this.setStatus('Graph JSON copied.', { transient: true })
-      } catch {
-        this.setStatus('Could not copy graph JSON.', { transient: true })
-      }
-    })
+    this.graphModalElement = requireElement(root, '#graph-modal')
+    this.graphModal = Modal.getOrCreateInstance(this.graphModalElement)
+    this.copyGraphJsonButton = root.querySelector('#copy-graph-json')
+    this.downloadGraphJsonButton = root.querySelector('#download-graph-json')
+    this.importGraphFileButton = root.querySelector('#import-graph-file')
+    this.importGraphJsonButton = root.querySelector('#import-graph-json')
+    this.graphImportError = root.querySelector('#graph-import-error')
     this.canvas = new GraphCanvas(
       this.container,
       graph,
@@ -260,10 +278,84 @@ export class GraphEditor {
     }, { signal: listeners.signal })
 
     this.addNodeButton.addEventListener('click', () => this.toggleAddNodePlacement(), { signal: listeners.signal })
+    this.exportGraphButton?.addEventListener('click', () => this.downloadGraph(), { signal: listeners.signal })
+    this.importGraphButton?.addEventListener('click', () => this.triggerFileImport(), { signal: listeners.signal })
     this.emptyAddButton?.addEventListener('click', () => {
       // The empty state is only shown with no nodes, and layout positions the
       // new task, so a nominal position is enough.
       this.placeNode({ x: 0, y: 0 })
+    }, { signal: listeners.signal })
+    this.emptyImportButton?.addEventListener('click', () => this.triggerFileImport(), { signal: listeners.signal })
+    this.copyGraphJsonButton?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.getGraphDumpText())
+        this.setStatus('Graph JSON copied.', { transient: true })
+      } catch {
+        this.setStatus('Could not copy graph JSON.', { transient: true })
+      }
+    }, { signal: listeners.signal })
+    this.downloadGraphJsonButton?.addEventListener('click', () => this.downloadGraph(), { signal: listeners.signal })
+    this.importGraphFileButton?.addEventListener('click', () => this.triggerFileImport(), { signal: listeners.signal })
+    this.importGraphJsonButton?.addEventListener('click', () => {
+      void this.handleModalJsonImport()
+    }, { signal: listeners.signal })
+    this.importGraphInput?.addEventListener('change', () => {
+      const file = this.importGraphInput?.files?.[0]
+      if (this.importGraphInput) {
+        // Clear immediately so importing the same file again still fires `change`.
+        this.importGraphInput.value = ''
+      }
+      if (file) {
+        void this.handleFileImport(file)
+      }
+    }, { signal: listeners.signal })
+    if (this.graphDump instanceof HTMLTextAreaElement) {
+      this.graphDump.addEventListener('input', () => {
+        this.setImportError('')
+      }, { signal: listeners.signal })
+    }
+
+    const hasTransferFiles = (event: DragEvent): boolean =>
+      Array.from(event.dataTransfer?.types ?? []).includes('Files')
+
+    this.viewport.addEventListener('dragenter', (event) => {
+      if (!hasTransferFiles(event)) {
+        return
+      }
+      event.preventDefault()
+      this.fileDragDepth += 1
+      this.viewport.classList.add('graph-viewport--drop-target')
+    }, { signal: listeners.signal })
+    this.viewport.addEventListener('dragover', (event) => {
+      if (!hasTransferFiles(event)) {
+        return
+      }
+      event.preventDefault()
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'copy'
+      }
+      this.viewport.classList.add('graph-viewport--drop-target')
+    }, { signal: listeners.signal })
+    this.viewport.addEventListener('dragleave', (event) => {
+      if (!hasTransferFiles(event)) {
+        return
+      }
+      this.fileDragDepth = Math.max(0, this.fileDragDepth - 1)
+      if (this.fileDragDepth === 0) {
+        this.viewport.classList.remove('graph-viewport--drop-target')
+      }
+    }, { signal: listeners.signal })
+    this.viewport.addEventListener('drop', (event) => {
+      if (!hasTransferFiles(event)) {
+        return
+      }
+      event.preventDefault()
+      this.fileDragDepth = 0
+      this.viewport.classList.remove('graph-viewport--drop-target')
+      const file = event.dataTransfer?.files?.[0]
+      if (file) {
+        void this.handleFileImport(file)
+      }
     }, { signal: listeners.signal })
 
     this.connectModeButton.addEventListener('click', () => {
@@ -459,8 +551,140 @@ export class GraphEditor {
   }
 
   private showGraph(): void {
-    this.graphDump.textContent = JSON.stringify(this.graph, null, 2)
+    this.setGraphDumpText(this.exportJson())
+    this.setImportError('')
     this.graphModal.show()
+  }
+
+  exportJson(): string {
+    return exportGraphJson(this.graph)
+  }
+
+  downloadGraph(filename = this.exportFilename): void {
+    const blob = new Blob([this.exportJson()], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    this.setStatus('Graph exported.', { transient: true })
+  }
+
+  async importGraphJson(text: string): Promise<GraphImportResult> {
+    const result = parseGraphJson(text)
+    if (!result.ok) {
+      return result
+    }
+
+    if (this.pendingAddNode) {
+      this.pendingAddNode = false
+      this.syncAddNodeButton()
+    }
+    this.pendingLabelSnapshot = undefined
+    this.editingLabel = false
+    this.selection.clear()
+
+    const before = this.history.capture()
+    this.graph.replace(result.data.nodes, result.data.edges)
+    this.history.commit('Import graph', 'Previous graph restored.', before)
+
+    try {
+      await this.canvas.render()
+    } catch (error) {
+      console.error(error)
+      this.setStatus('Graph imported, but the canvas could not be rendered.')
+      return result
+    }
+
+    if (!this.disposed) {
+      if (this.graph.nodes.length > 0) {
+        this.canvas.fitToScreen()
+      }
+      const nodeCount = result.data.nodes.length
+      const edgeCount = result.data.edges.length
+      const nodeWord = nodeCount === 1 ? 'node' : 'nodes'
+      const edgeWord = edgeCount === 1 ? 'edge' : 'edges'
+      const statusMessage = nodeCount === 0
+        ? 'Imported empty graph.'
+        : `Imported ${nodeCount} ${nodeWord} and ${edgeCount} ${edgeWord}.`
+      // Set status after fitToScreen() so zoom feedback does not overwrite it.
+      this.setStatus(statusMessage, { transient: true })
+    }
+
+    return result
+  }
+
+  async importGraphFile(file: File): Promise<GraphImportResult> {
+    if (file.size > maxImportFileSizeBytes) {
+      return { ok: false, error: 'File is too large to import (max 5 MB).' }
+    }
+
+    let text: string
+    try {
+      text = await file.text()
+    } catch {
+      return { ok: false, error: 'Could not read the selected file.' }
+    }
+
+    return this.importGraphJson(text)
+  }
+
+  private triggerFileImport(): void {
+    this.importGraphInput?.click()
+  }
+
+  private async handleFileImport(file: File): Promise<void> {
+    const result = await this.importGraphFile(file)
+    const modalOpen = this.graphModalElement.classList.contains('show')
+    if (result.ok) {
+      this.setImportError('')
+      if (modalOpen) {
+        this.graphModal.hide()
+      }
+      return
+    }
+
+    if (modalOpen) {
+      this.setImportError(result.error)
+    } else {
+      this.setStatus(`Import failed: ${result.error}`)
+    }
+  }
+
+  private async handleModalJsonImport(): Promise<void> {
+    const result = await this.importGraphJson(this.getGraphDumpText())
+    if (result.ok) {
+      this.setImportError('')
+      this.graphModal.hide()
+      return
+    }
+    this.setImportError(result.error)
+  }
+
+  private getGraphDumpText(): string {
+    return this.graphDump instanceof HTMLTextAreaElement
+      ? this.graphDump.value
+      : (this.graphDump.textContent ?? '')
+  }
+
+  private setGraphDumpText(value: string): void {
+    if (this.graphDump instanceof HTMLTextAreaElement) {
+      this.graphDump.value = value
+    } else {
+      this.graphDump.textContent = value
+    }
+  }
+
+  private setImportError(message: string): void {
+    if (!this.graphImportError) {
+      return
+    }
+    this.graphImportError.textContent = message
+    this.graphImportError.hidden = message.length === 0
   }
 
   private handleGlobalKeydown(event: KeyboardEvent): void {
@@ -638,6 +862,8 @@ export class GraphEditor {
     this.unsubscribeClipboard?.()
     this.unsubscribeClipboard = undefined
     this.listenerController?.abort()
+    this.fileDragDepth = 0
+    this.viewport.classList.remove('graph-viewport--drop-target')
     this.selectionBar?.dispose()
     this.root.classList.remove('graph-editor--has-selection-bar')
     this.contextMenu.dispose()

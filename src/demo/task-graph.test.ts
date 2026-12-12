@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { GraphHistory } from '../lib/app/graph-history'
+import { exportGraphJson, parseGraphJson } from '../lib/graph/graph-serialization'
 import { isNodeCompleted, isTaskReady, TaskGraph } from './task-graph'
 
 function buildTaskGraph(): TaskGraph {
@@ -75,5 +77,62 @@ describe('TaskGraph', () => {
     expect(second.label).toBe('New task 2')
     expect(isNodeCompleted(first)).toBe(false)
     expect(isNodeCompleted(second)).toBe(false)
+  })
+
+  it('normalizes completion flags when replacing the graph', () => {
+    const graph = new TaskGraph([{ id: 'old', label: 'Old', completed: true }], [])
+
+    graph.replace(
+      [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B', completed: 'yes' as unknown as boolean },
+        { id: 'c', label: 'C', completed: true },
+      ],
+      [{ id: 'ac', sourceNodeId: 'a', targetNodeId: 'c' }],
+    )
+
+    expect(isNodeCompleted(graph.nodes[0])).toBe(false)
+    expect(isNodeCompleted(graph.nodes[1])).toBe(false)
+    expect(isNodeCompleted(graph.nodes[2])).toBe(true)
+  })
+
+  it('round-trips exported task graphs with completion state, readiness, and undo/redo', () => {
+    const source = new TaskGraph(
+      [
+        { id: 't1', label: 'Draft', completed: true },
+        { id: 't2', label: 'Review', completed: false },
+        { id: 't3', label: 'Publish', completed: false },
+      ],
+      [
+        { id: 'e1', sourceNodeId: 't1', targetNodeId: 't2' },
+        { id: 'e2', sourceNodeId: 't2', targetNodeId: 't3' },
+      ],
+    )
+    const exported = exportGraphJson(source)
+    const parsed = parseGraphJson(exported)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) {
+      return
+    }
+
+    const target = new TaskGraph([{ id: 'initial', label: 'Initial task', completed: false }], [])
+    const history = new GraphHistory(target)
+
+    history.record('Import graph', 'Previous graph restored.', () => {
+      target.replace(parsed.data.nodes, parsed.data.edges)
+    })
+
+    expect(target.nodes.map((node) => node.label)).toEqual(['Draft', 'Review', 'Publish'])
+    expect(isNodeCompleted(target.getNode('t1')!)).toBe(true)
+    expect(isTaskReady(target, 't2')).toBe(true)
+    expect(isTaskReady(target, 't3')).toBe(false)
+
+    history.undo()
+    expect(target.nodes.map((node) => node.id)).toEqual(['initial'])
+
+    history.redo()
+    expect(target.nodes.map((node) => node.id)).toEqual(['t1', 't2', 't3'])
+    expect(isTaskReady(target, 't2')).toBe(true)
+    expect(isTaskReady(target, 't3')).toBe(false)
   })
 })
