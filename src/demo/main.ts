@@ -4,6 +4,7 @@ import 'bootstrap-icons/font/bootstrap-icons.css'
 import '../scss/styles.scss'
 import './task-mode.scss'
 import { GraphEditor } from '../lib/app/graph-editor'
+import { exportGraphJson, parseGraphJson } from '../lib/graph/graph-serialization'
 import { sampleGraph } from './fixtures/sample-graph'
 import { TaskGraph } from './task-graph'
 import { TaskMode } from './task-mode'
@@ -14,9 +15,9 @@ function loadGraph(): TaskGraph {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed?.nodes) && Array.isArray(parsed?.edges)) {
-        return new TaskGraph(parsed.nodes, parsed.edges)
+      const result = parseGraphJson(raw)
+      if (result.ok) {
+        return new TaskGraph(result.data.nodes, result.data.edges)
       }
     }
   } catch {
@@ -26,7 +27,11 @@ function loadGraph(): TaskGraph {
 }
 
 function saveGraph(graph: TaskGraph): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(graph))
+  try {
+    localStorage.setItem(STORAGE_KEY, exportGraphJson(graph))
+  } catch {
+    // Ignore restricted or full storage.
+  }
 }
 
 const graph = loadGraph()
@@ -59,7 +64,10 @@ const taskMode = new TaskMode(
 )
 taskMode.mount()
 
-editor = new GraphEditor(root, graph, { onGraphChange: () => saveGraph(graph) })
+editor = new GraphEditor(root, graph, {
+  onGraphChange: () => saveGraph(graph),
+  exportFilename: 'task-graph.json',
+})
 editor.mount()
 
 window.addEventListener('beforeunload', () => {

@@ -44,6 +44,15 @@ export function isTaskReady(graph: Graph, taskId: string): boolean {
 export class TaskGraph extends Graph {
   constructor(nodes: TaskNodeInput[], edges: GraphEdge[]) {
     super(nodes, edges)
+    this.normalizeTaskNodes()
+  }
+
+  override replace(nodes: TaskNodeInput[], edges: GraphEdge[]): void {
+    super.replace(nodes, edges)
+    this.normalizeTaskNodes()
+  }
+
+  private normalizeTaskNodes(): void {
     for (const node of this.nodes) {
       const input = node as TaskNodeInput
       ;(node as TaskNode).completed = input.completed === true

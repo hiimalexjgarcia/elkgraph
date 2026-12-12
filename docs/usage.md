@@ -23,7 +23,7 @@ const editor = new GraphEditor(root, graph)
 editor.mount()
 ```
 
-`GraphEditor` reads the toolbar and canvas elements by id from `root`. Use the markup in [`src/index.html`](../src/index.html) as the reference layout. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` also persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The shortcuts panel opens by default on pointer devices, stays closed on narrow or touch-first devices, and can always be toggled from the toolbar. On touch-first devices it also lists the touch gestures. An optional `#empty-add-node` button adds the first node directly, so an empty-state card can offer a primary action.
+`GraphEditor` reads the toolbar and canvas elements by id from `root`. Use the markup in [`src/index.html`](../src/index.html) as the reference layout. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` also persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The shortcuts panel opens by default on pointer devices, stays closed on narrow or touch-first devices, and can always be toggled from the toolbar. On touch-first devices it also lists the touch gestures. An optional `#empty-add-node` button adds the first node directly, and an optional `#empty-import-graph` button opens file import, so an empty-state card can offer primary actions.
 
 Fit-to-screen keeps at least `0.9` zoom on touch-first devices so node labels stay legible; when the graph is larger than the viewport it is pannable and pinch-zoomable below that point.
 
@@ -68,6 +68,31 @@ editor.recordHistory('Toggle task completion', 'Completion restored.', () => {
 ```
 
 `GraphEditorOptions.onGraphChange` runs after every recorded change, undo and redo, which makes it a convenient persistence point.
+
+## Exporting and importing JSON
+
+Graphs serialize to a versioned JSON envelope (`{ version: 1, nodes, edges }`) that preserves node positions and extra own properties (such as the demo's `completed` flag). `parseGraphJson` / `parseGraphData` also accept unversioned `{ nodes, edges }` payloads and enforce all DAG invariants (unique non-empty IDs, valid endpoints, no self-loops, no duplicate edges, no cycles).
+
+```ts
+import { exportGraphJson, parseGraphJson, serializeGraph } from 'elkgraph'
+
+const json = exportGraphJson(graph)
+const parsed = parseGraphJson(json)
+if (parsed.ok) {
+  graph.replace(parsed.data.nodes, parsed.data.edges)
+}
+```
+
+`GraphEditor` also provides programmatic export/import helpers and wires optional toolbar/modal/empty-state controls (`#export-graph`, `#import-graph`, `#empty-import-graph`, `#import-graph-input`, `#download-graph-json`, `#import-graph-file`, `#import-graph-json`, `#graph-import-error`) as well as drag-and-drop onto `#graph-viewport`:
+
+```ts
+const editor = new GraphEditor(root, graph, { exportFilename: 'task-graph.json' })
+const jsonText = editor.exportJson()
+editor.downloadGraph()
+const result = await editor.importGraphJson(jsonText)
+```
+
+Imports replace the graph in place via `Graph.replace()` as a single undoable history entry.
 
 ## Graph model
 

@@ -1,3 +1,5 @@
+import { parseGraphData } from './graph-serialization'
+
 /** A point in canvas space. */
 export interface Point {
   x: number
@@ -213,5 +215,15 @@ export class Graph {
     }
 
     node.position = position
+  }
+
+  /** Replace all nodes and edges in place after validating DAG invariants. */
+  replace(nodes: GraphNode[], edges: GraphEdge[]): void {
+    const result = parseGraphData({ nodes, edges })
+    if (!result.ok) {
+      throw new Error(result.error)
+    }
+    this.nodes.splice(0, this.nodes.length, ...result.data.nodes)
+    this.edges.splice(0, this.edges.length, ...result.data.edges)
   }
 }

@@ -195,3 +195,59 @@ describe('Graph duplicate edge prevention', () => {
     expect(graph.edges).toHaveLength(2)
   })
 })
+
+describe('Graph.replace', () => {
+  it('replaces nodes and edges in place while preserving array references', () => {
+    const graph = new Graph(
+      [{ id: 'a', label: 'A' }],
+      [],
+    )
+    const nodesRef = graph.nodes
+    const edgesRef = graph.edges
+
+    graph.replace(
+      [
+        { id: 'x', label: 'X', position: { x: 5, y: 10 } },
+        { id: 'y', label: 'Y' },
+      ],
+      [{ id: 'xy', sourceNodeId: 'x', targetNodeId: 'y' }],
+    )
+
+    expect(graph.nodes).toBe(nodesRef)
+    expect(graph.edges).toBe(edgesRef)
+    expect(graph.nodes).toEqual([
+      { id: 'x', label: 'X', position: { x: 5, y: 10 } },
+      { id: 'y', label: 'Y' },
+    ])
+    expect(graph.edges).toEqual([{ id: 'xy', sourceNodeId: 'x', targetNodeId: 'y' }])
+  })
+
+  it('throws and leaves the graph unchanged on invalid data', () => {
+    const graph = new Graph(
+      [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      [{ id: 'ab', sourceNodeId: 'a', targetNodeId: 'b' }],
+    )
+
+    expect(() => graph.replace(
+      [
+        { id: 'x', label: 'X' },
+        { id: 'y', label: 'Y' },
+      ],
+      [
+        { id: 'xy', sourceNodeId: 'x', targetNodeId: 'y' },
+        { id: 'yx', sourceNodeId: 'y', targetNodeId: 'x' },
+      ],
+    )).toThrow(/cycle/)
+
+    expect(() => graph.replace(
+      [{ id: 'x', label: 'X' }],
+      [{ id: 'xm', sourceNodeId: 'x', targetNodeId: 'missing' }],
+    )).toThrow(/unknown/)
+
+    expect(graph.nodes.map(({ id }) => id)).toEqual(['a', 'b'])
+    expect(graph.edges.map(({ id }) => id)).toEqual(['ab'])
+  })
+})
