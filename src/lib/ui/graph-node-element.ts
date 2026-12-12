@@ -27,6 +27,9 @@ export class GraphNodeElement extends HTMLElement {
         }
 
         .node {
+          position: relative;
+          display: flex;
+          align-items: center;
           box-sizing: border-box;
           width: 100%;
           height: 100%;
@@ -52,21 +55,26 @@ export class GraphNodeElement extends HTMLElement {
 
         input {
           box-sizing: border-box;
+          flex: 1 1 auto;
           width: 100%;
           height: 100%;
           font: inherit;
         }
 
-        .graph-node-label {
-          display: block;
-          width: 100%;
+        ::slotted([slot="start"]) {
+          flex: 0 0 auto;
+        }
+
+        ::slotted(.graph-node-label) {
+          box-sizing: border-box;
+          flex: 1 1 0%;
+          min-width: 0;
           height: 100%;
           overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
+          overflow-wrap: anywhere;
         }
       </style>
-      <div class="node"><slot></slot></div>
+      <div class="node" part="node"><slot name="start"></slot><slot></slot></div>
     `
 
     this.addEventListener('dblclick', (event) => {
@@ -123,6 +131,17 @@ export class GraphNodeElement extends HTMLElement {
       this.prepend(span)
     }
     span.textContent = label
+    if (span.getAttribute('title') !== label) {
+      span.setAttribute('title', label)
+    }
+  }
+
+  /** Sync the truncated-label marker class with the rendered label overflow. */
+  syncLabelTruncation(): boolean {
+    const span = this.labelElement
+    const truncated = Boolean(span && span.clientHeight > 0 && span.scrollHeight > span.clientHeight + 1)
+    this.classList.toggle('graph-node-label-truncated', truncated)
+    return truncated
   }
 
   private get labelElement(): HTMLSpanElement | null {
@@ -158,7 +177,10 @@ export class GraphNodeElement extends HTMLElement {
       this.editingInput = undefined
       const label = save ? input.value : originalLabel
       this.setLabel(label)
-      nodeContent.replaceChildren(document.createElement('slot'))
+      const startSlot = document.createElement('slot')
+      startSlot.name = 'start'
+      nodeContent.replaceChildren(startSlot, document.createElement('slot'))
+      this.syncLabelTruncation()
       this.dispatchEvent(new Event('label-edit-end', { bubbles: true, composed: true }))
 
       if (save && label !== originalLabel) {

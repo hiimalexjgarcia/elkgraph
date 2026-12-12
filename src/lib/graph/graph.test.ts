@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Graph } from './graph'
+import { Graph, nextUniqueLabel, type GraphNode } from './graph'
 
 describe('Graph.getConnectedNodeIds', () => {
   it('returns unique node IDs from edges, excluding isolated nodes', () => {
@@ -249,5 +249,60 @@ describe('Graph.replace', () => {
 
     expect(graph.nodes.map(({ id }) => id)).toEqual(['a', 'b'])
     expect(graph.edges.map(({ id }) => id)).toEqual(['ab'])
+  })
+})
+
+describe('nextUniqueLabel and GraphOptions', () => {
+  it('generates incremental unique labels from any base string', () => {
+    expect(nextUniqueLabel('New node', [])).toBe('New node')
+    expect(nextUniqueLabel('New node', ['New node'])).toBe('New node 2')
+    expect(nextUniqueLabel('Step', ['Step', 'Step 2', 'Step 4'])).toBe('Step 3')
+  })
+
+  it('uses custom defaultNodeLabel and normalizeNode in constructor, addNode, and replace', () => {
+    interface CustomNode extends GraphNode {
+      status: 'open' | 'done'
+    }
+
+    const graph = new Graph<CustomNode>(
+      [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B', status: 'done' } as CustomNode,
+      ],
+      [],
+      {
+        defaultNodeLabel: 'New step',
+        normalizeNode: (node) => ({
+          ...node,
+          status: (node as Partial<CustomNode>).status === 'done' ? 'done' : 'open',
+        }),
+      },
+    )
+
+    expect(graph.nodes).toEqual([
+      { id: 'a', label: 'A', status: 'open' },
+      { id: 'b', label: 'B', status: 'done' },
+    ])
+
+    const added1 = graph.addNode()
+    const added2 = graph.addNode()
+    expect(added1.label).toBe('New step')
+    expect(added1.status).toBe('open')
+    expect(added2.label).toBe('New step 2')
+    expect(added2.status).toBe('open')
+
+    const nodesRef = graph.nodes
+    graph.replace(
+      [
+        { id: 'x', label: 'X' },
+        { id: 'y', label: 'Y', status: 'done' } as CustomNode,
+      ],
+      [],
+    )
+    expect(graph.nodes).toBe(nodesRef)
+    expect(graph.nodes).toEqual([
+      { id: 'x', label: 'X', status: 'open' },
+      { id: 'y', label: 'Y', status: 'done' },
+    ])
   })
 })

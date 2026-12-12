@@ -12,9 +12,7 @@ Tasks and dependencies support multi-level undo/redo (including task completion 
 
 You can export the task graph as a versioned JSON file (`task-graph.json`) from the toolbar or the JSON dialog (`G`), and import a graph from a `.json` file (toolbar, empty state, JSON dialog, or by dropping a file onto the canvas) or by pasting JSON directly into the dialog. Imported graphs preserve task completion flags and node positions, validate against cycles and invalid references, and can be undone with `Ctrl/Cmd+Z`.
 
-The task layer is intentionally demo-only. It subclasses `Graph` and decorates
-the library's `<graph-node>` elements from `src/demo`, so the shipped library
-stays a generic graph editor.
+The task layer is intentionally demo-only. `TaskGraph` configures `Graph<TaskNode>` with task default labels and completion normalization, and `createTaskModeOptions()` plugs checkboxes and dependency readiness into the library's leading node slot, `decorateNode`, `getNodeAriaLabel`, `getNodeDetails`, `template`, and `storageKey` hooks so the shipped library stays a generic graph editor.
 
 Run the demo app:
 

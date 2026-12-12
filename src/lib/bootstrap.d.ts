@@ -3,6 +3,7 @@ declare module 'bootstrap/js/dist/modal' {
     static getOrCreateInstance(element: Element): Modal
     show(): void
     hide(): void
+    dispose(): void
   }
   export default Modal
 }

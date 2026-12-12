@@ -25,12 +25,148 @@
     position: relative;
 }
 
-#graph-canvas {
+#graph-canvas,
+.graph-canvas {
     position: absolute;
     top: 0;
     left: 0;
     transform-origin: top left;
     touch-action: none;
+}
+
+graph-node > [slot="start"] {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    pointer-events: auto;
+}
+
+graph-node > .graph-node-label {
+    box-sizing: border-box;
+    display: grid;
+    /* Centre short labels, but never clip the start of a long one: `safe`
+       falls back to start alignment once the text overflows the node. */
+    align-content: safe center;
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 100%;
+    padding: 0 8px;
+    font-size: 0.8rem;
+    line-height: 1.15;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+graph-node:has(> [slot="start"]) > .graph-node-label {
+    padding-left: 0;
+}
+
+/* Fade clipped labels so the cut-off is visible and the touch details
+   card is discoverable; the full text is also in the hover tooltip. */
+graph-node.graph-node-label-truncated > .graph-node-label {
+    /* Start-aligned overflow still lets the first line box sit a hair above
+       the content box; this keeps its ascenders inside. */
+    padding-top: 2px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4em), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4em), transparent);
+}
+
+/* Touch-only node details card: tapping a clipped label opens it so the full
+   text is readable without hover. */
+.graph-node-details {
+    position: absolute;
+    z-index: 1060;
+    box-sizing: border-box;
+    max-width: min(18rem, calc(100% - 1rem));
+    max-height: calc(100% - 1rem);
+    overflow-y: auto;
+    padding: 0.5rem 0.75rem 0.75rem;
+    color: var(--bs-body-color, #212529);
+    background: var(--bs-body-bg, #fff);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.5rem;
+    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.18);
+}
+
+.graph-node-details[hidden] {
+    display: none;
+}
+
+.graph-node-details__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.graph-node-details__subtitle {
+    font-size: 0.875rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.graph-node-details__subtitle[hidden] {
+    display: none;
+}
+
+.graph-node-details__label {
+    margin: 0.25rem 0 0.75rem;
+    font-size: 0.95rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.graph-node-details__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: auto;
+    margin-right: -0.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.graph-node-details__close:hover {
+    color: var(--bs-body-color, #212529);
+}
+
+.graph-node-details__edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--bs-secondary-color, #6c757d);
+    background: transparent;
+    border: 1px solid var(--bs-border-color, #6c757d);
+    border-radius: 0.25rem;
+    cursor: pointer;
+}
+
+.graph-node-details__edit:hover {
+    color: #fff;
+    background-color: #6c757d;
+    border-color: #6c757d;
+}
+
+.graph-node-details__close:focus-visible,
+.graph-node-details__edit:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: 2px;
 }
 
 graph-node:focus {
@@ -57,7 +193,8 @@ graph-node:focus {
     min-height: 44px;
 }
 
-#add-node.active {
+#add-node.active,
+.graph-add-node.active {
     box-shadow: inset 0 0 0 2px rgba(255,255,255,.7);
 }
 
@@ -197,6 +334,7 @@ graph-node.graph-node-dragging {
 /* Touch polish: no tap flash, no long-press callout, no text selection
    while panning/dragging the canvas. */
 #graph-canvas,
+.graph-canvas,
 .graph-surface,
 graph-node,
 .graph-toolbar .btn {
@@ -205,7 +343,8 @@ graph-node,
 
 graph-node,
 .graph-edges path,
-#graph-canvas {
+#graph-canvas,
+.graph-canvas {
     -webkit-touch-callout: none;
     user-select: none;
     -webkit-user-select: none;
@@ -269,7 +408,8 @@ graph-node,
         padding-inline: 0;
     }
 
-    #graph-modal .modal-footer .btn {
+    #graph-modal .modal-footer .btn,
+    .graph-modal .modal-footer .btn {
         min-height: 44px;
         display: inline-flex;
         align-items: center;
@@ -328,7 +468,8 @@ graph-node,
     align-items: center;
 }
 
-#graph-action-status {
+#graph-action-status,
+.graph-action-status {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -337,7 +478,8 @@ graph-node,
     flex: 1 1 auto;
 }
 
-#graph-selection-status {
+#graph-selection-status,
+.graph-selection-status {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -656,38 +798,46 @@ graph-node,
         background-color: rgba(13, 202, 240, 0.08);
     }
 
-    #graph-modal .modal-content {
+    #graph-modal .modal-content,
+    .graph-modal .modal-content {
         background-color: #212529;
         color: #f8f9fa;
         border-color: #495057;
     }
 
     #graph-modal .modal-header,
-    #graph-modal .modal-footer {
+    #graph-modal .modal-footer,
+    .graph-modal .modal-header,
+    .graph-modal .modal-footer {
         border-color: #495057;
     }
 
-    #graph-modal .btn-close {
+    #graph-modal .btn-close,
+    .graph-modal .btn-close {
         filter: var(--bs-btn-close-white-filter, invert(1) grayscale(100%) brightness(200%));
     }
 
-    #graph-modal .graph-json-editor {
+    #graph-modal .graph-json-editor,
+    .graph-modal .graph-json-editor {
         background-color: #16191d;
         color: #f8f9fa;
         border-color: #495057;
     }
 
-    #graph-modal .text-secondary {
+    #graph-modal .text-secondary,
+    .graph-modal .text-secondary {
         color: #adb5bd !important;
     }
 
-    #graph-modal .alert-danger {
+    #graph-modal .alert-danger,
+    .graph-modal .alert-danger {
         color: #ea868f;
         background-color: rgba(220, 53, 69, 0.18);
         border-color: rgba(220, 53, 69, 0.45);
     }
 
-    #graph-modal .btn-outline-secondary {
+    #graph-modal .btn-outline-secondary,
+    .graph-modal .btn-outline-secondary {
         color: #dee2e6;
         border-color: #6c757d;
     }
@@ -726,7 +876,8 @@ graph-node,
         outline-color: #0dcaf0;
     }
 
-    #graph-action-status {
+    #graph-action-status,
+    .graph-action-status {
         color: #adb5bd;
     }
 
@@ -750,6 +901,34 @@ graph-node,
         box-shadow:
             inset 0 0 0 2px #212529,
             inset 0 0 0 4px #0dcaf0;
+    }
+
+    .graph-node-details {
+        color: #f8f9fa;
+        background: #212529;
+        border-color: #495057;
+    }
+
+    .graph-node-details__subtitle {
+        color: #adb5bd !important;
+    }
+
+    .graph-node-details__close {
+        color: #adb5bd;
+    }
+
+    .graph-node-details__close:hover {
+        color: #f8f9fa;
+    }
+
+    .graph-node-details__edit {
+        color: #dee2e6;
+        border-color: #6c757d;
+    }
+
+    .graph-node-details__close:focus-visible,
+    .graph-node-details__edit:focus-visible {
+        outline-color: #0dcaf0;
     }
 }
 
@@ -780,6 +959,15 @@ graph-node,
     .graph-toolbar .btn:focus-visible {
         outline-width: 3px;
     }
+
+    .graph-node-details {
+        border-width: 2px;
+    }
+
+    .graph-node-details__close:focus-visible,
+    .graph-node-details__edit:focus-visible {
+        outline-width: 3px;
+    }
 }
 
 @media (min-width: 768px) {
@@ -792,12 +980,14 @@ graph-node,
 }
 
 /* Respect notch / home-indicator safe areas (viewport-fit=cover is set). */
-#graph-editor {
+#graph-editor,
+.graph-editor {
     position: relative;
 }
 
 @supports (padding: max(0px)) {
-    #graph-editor {
+    #graph-editor,
+    .graph-editor {
         padding-left: max(0px, env(safe-area-inset-left));
         padding-right: max(0px, env(safe-area-inset-right));
         padding-top: max(0px, env(safe-area-inset-top));

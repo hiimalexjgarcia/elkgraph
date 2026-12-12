@@ -1,14 +1,20 @@
 import Modal from 'bootstrap/js/dist/modal'
 import { GraphContextMenu } from '../ui/graph-context-menu'
+import {
+  renderGraphEditorShell,
+  type GraphEditorTemplateOptions,
+} from '../ui/graph-editor-template'
+import type { NodeDetailsContent } from '../ui/graph-node-details-popover'
 import { GraphSelectionBar, type SelectionBarAction } from '../ui/graph-selection-bar'
 import { nodePositionFromCenter } from '../graph/node-geometry'
-import type { Graph, GraphPosition } from '../graph/graph'
+import type { Graph, GraphNode, GraphPosition } from '../graph/graph'
 import { exportGraphJson, parseGraphJson, type GraphImportResult } from '../graph/graph-serialization'
 import type { LayoutAlgorithm, LayoutDirection } from '../layout/elk-layout'
-import { GraphCanvas } from './graph-canvas'
+import { GraphCanvas, type NodeDecorator } from './graph-canvas'
 import { GraphClipboard } from './graph-clipboard'
 import { GraphHistory, type GraphSnapshot } from './graph-history'
 import { GraphSelectionController } from './graph-selection-controller'
+import { saveStoredGraph, type StorageLike } from './graph-storage'
 import {
   readStoredLayoutAlgorithm,
   readStoredLayoutDirection,
@@ -51,17 +57,45 @@ type GraphEditorAction =
   | { type: 'duplicate-node' }
   | { type: 'paste' }
 
-export interface GraphEditorOptions {
+export interface GraphEditorOptions<TNode extends GraphNode = GraphNode> {
   /** Called after any undoable graph change, including undo and redo. */
   onGraphChange?: () => void
   /** Default filename used when downloading an exported graph JSON file. */
   exportFilename?: string
+  /** When set, automatically persists the serialized graph to storage on changes and unload. */
+  storageKey?: string
+  /** Custom storage backend used with `storageKey` (defaults to `localStorage`). */
+  storage?: StorageLike
+  /** Options passed to `renderGraphEditorShell()` when `root` does not already contain editor markup. */
+  template?: GraphEditorTemplateOptions
+  /** Optional hook called on each `<graph-node>` after scene sync and label edits. */
+  decorateNode?: NodeDecorator<TNode>
+  /** Custom accessible label builder for `<graph-node>` elements. */
+  getNodeAriaLabel?: (node: TNode, graph: Graph<TNode>) => string
+  /** Custom ARIA role applied to `<graph-node>` elements (defaults to `"button"`). */
+  nodeRole?: string
+  /** Optional provider for touch details popover metadata on truncated labels. */
+  getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
+  /** Set to `false` to disable the built-in touch details popover for clipped labels. */
+  enableNodeDetailsPopover?: boolean
 }
 
-function requireElement<T extends Element>(root: ParentNode, selector: string): T {
-  const element = root.querySelector<T>(selector)
+function queryEditorElement<T extends Element>(
+  root: ParentNode,
+  role: string,
+  legacyId: string,
+): T | null {
+  return root.querySelector<T>(`[data-graph-role="${role}"], #${legacyId}`)
+}
+
+function requireEditorElement<T extends Element>(
+  root: ParentNode,
+  role: string,
+  legacyId: string,
+): T {
+  const element = queryEditorElement<T>(root, role, legacyId)
   if (!element) {
-    throw new Error(`Required graph editor element not found: ${selector}`)
+    throw new Error(`Required graph editor element not found: [data-graph-role="${role}"] or #${legacyId}`)
   }
   return element
 }
@@ -72,16 +106,17 @@ function restoreSelectValue(select: HTMLSelectElement, value: string | undefined
   }
 }
 
-export class GraphEditor {
+export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private readonly root: HTMLElement
   private readonly container: HTMLDivElement
   private readonly viewport: HTMLDivElement
   private readonly addNodeButton: HTMLButtonElement
   private readonly exportGraphButton: HTMLButtonElement | null
   private readonly importGraphButton: HTMLButtonElement | null
-  private readonly showGraphButton: HTMLButtonElement
-  private readonly toggleShortcutsButton: HTMLButtonElement
+  private readonly showGraphButton: HTMLButtonElement | null
+  private readonly toggleShortcutsButton: HTMLButtonElement | null
   private readonly closeShortcutsButton: HTMLButtonElement | null
+  private readonly shortcutsPanel: HTMLElement | null
   private readonly layoutDirectionSelect: HTMLSelectElement
   private readonly layoutAlgorithmSelect: HTMLSelectElement
   private readonly layoutDirectionIcon: HTMLElement | null
@@ -100,9 +135,9 @@ export class GraphEditor {
   private readonly emptyAddButton: HTMLButtonElement | null
   private readonly emptyImportButton: HTMLButtonElement | null
   private readonly importGraphInput: HTMLInputElement | null
-  private readonly graphDump: HTMLElement
-  private readonly graphModalElement: HTMLElement
-  private readonly graphModal: Modal
+  private readonly graphDump: HTMLElement | null
+  private readonly graphModalElement: HTMLElement | null
+  private readonly graphModal: Modal | null
   private readonly copyGraphJsonButton: HTMLButtonElement | null
   private readonly downloadGraphJsonButton: HTMLButtonElement | null
   private readonly importGraphFileButton: HTMLButtonElement | null
@@ -110,12 +145,16 @@ export class GraphEditor {
   private readonly graphImportError: HTMLElement | null
   private readonly contextMenu: GraphContextMenu<GraphEditorAction>
   private readonly selectionBar?: GraphSelectionBar
-  private readonly canvas: GraphCanvas
+  private readonly canvas: GraphCanvas<TNode>
   private readonly selection: GraphSelectionController
-  private readonly history: GraphHistory
+  private readonly history: GraphHistory<TNode>
   private readonly clipboard: GraphClipboard
   private readonly onGraphChange: () => void
   private readonly exportFilename: string
+  private readonly storageKey?: string
+  private readonly storage?: StorageLike
+  private readonly itemLabel: string
+  private readonly renderedShell: boolean
   private mounted = false
   private pendingAddNode = false
   private editingLabel = false
@@ -137,61 +176,78 @@ export class GraphEditor {
 
   constructor(
     root: HTMLElement,
-    private readonly graph: Graph,
-    options: GraphEditorOptions = {},
+    private readonly graph: Graph<TNode>,
+    options: GraphEditorOptions<TNode> = {},
   ) {
     this.root = root
     this.onGraphChange = options.onGraphChange ?? (() => {})
     this.exportFilename = options.exportFilename ?? 'graph.json'
+    this.storageKey = options.storageKey
+    this.storage = options.storage
+    this.itemLabel = options.template?.labels?.item?.trim() || 'node'
+    if (!queryEditorElement(root, 'canvas', 'graph-canvas')) {
+      renderGraphEditorShell(root, options.template)
+      this.renderedShell = true
+    } else {
+      root.classList.add('graph-editor')
+      this.renderedShell = false
+    }
+
     this.history = new GraphHistory(graph)
     this.clipboard = new GraphClipboard()
-    this.container = requireElement(root, '#graph-canvas')
-    this.viewport = requireElement(root, '#graph-viewport')
-    this.addNodeButton = requireElement(root, '#add-node')
-    this.exportGraphButton = root.querySelector('#export-graph')
-    this.importGraphButton = root.querySelector('#import-graph')
-    this.showGraphButton = requireElement(root, '#show-graph')
-    this.toggleShortcutsButton = requireElement(root, '#toggle-shortcuts')
-    this.closeShortcutsButton = root.querySelector('#close-shortcuts')
-    this.layoutDirectionSelect = requireElement(root, '#layout-direction')
-    this.layoutAlgorithmSelect = requireElement(root, '#layout-algorithm')
+    this.container = requireEditorElement(root, 'canvas', 'graph-canvas')
+    this.viewport = requireEditorElement(root, 'viewport', 'graph-viewport')
+    this.addNodeButton = requireEditorElement(root, 'add-node', 'add-node')
+    this.exportGraphButton = queryEditorElement(root, 'export-graph', 'export-graph')
+    this.importGraphButton = queryEditorElement(root, 'import-graph', 'import-graph')
+    this.showGraphButton = queryEditorElement(root, 'show-graph', 'show-graph')
+    this.toggleShortcutsButton = queryEditorElement(root, 'toggle-shortcuts', 'toggle-shortcuts')
+    this.closeShortcutsButton = queryEditorElement(root, 'close-shortcuts', 'close-shortcuts')
+    this.shortcutsPanel = queryEditorElement(root, 'shortcuts', 'graph-shortcuts')
+    this.layoutDirectionSelect = requireEditorElement(root, 'layout-direction', 'layout-direction')
+    this.layoutAlgorithmSelect = requireEditorElement(root, 'layout-algorithm', 'layout-algorithm')
     restoreSelectValue(this.layoutDirectionSelect, readStoredLayoutDirection())
     restoreSelectValue(this.layoutAlgorithmSelect, readStoredLayoutAlgorithm())
-    this.layoutDirectionIcon = root.querySelector('#layout-direction-icon')
-    this.layoutAlgorithmIcon = root.querySelector('#layout-algorithm-icon')
-    this.connectModeButton = requireElement(root, '#connect-mode')
-    this.editSelectedButton = requireElement(root, '#edit-selected')
-    this.deleteSelectedButton = requireElement(root, '#delete-selected')
-    this.insertSelectedButton = requireElement(root, '#insert-node-selected')
-    this.zoomInButton = requireElement(root, '#zoom-in')
-    this.zoomOutButton = requireElement(root, '#zoom-out')
-    this.fitGraphButton = requireElement(root, '#fit-graph')
-    this.actionStatus = requireElement(root, '#graph-action-status')
-    this.selectionStatus = root.querySelector('#graph-selection-status')
-    this.undoButton = root.querySelector('#undo-last')
-    this.redoButton = root.querySelector('#redo-last')
-    this.emptyAddButton = root.querySelector('#empty-add-node')
-    this.emptyImportButton = root.querySelector('#empty-import-graph')
-    this.importGraphInput = root.querySelector('#import-graph-input')
-    this.graphDump = requireElement(root, '#graph-dump')
-    this.graphModalElement = requireElement(root, '#graph-modal')
-    this.graphModal = Modal.getOrCreateInstance(this.graphModalElement)
-    this.copyGraphJsonButton = root.querySelector('#copy-graph-json')
-    this.downloadGraphJsonButton = root.querySelector('#download-graph-json')
-    this.importGraphFileButton = root.querySelector('#import-graph-file')
-    this.importGraphJsonButton = root.querySelector('#import-graph-json')
-    this.graphImportError = root.querySelector('#graph-import-error')
-    this.canvas = new GraphCanvas(
+    this.layoutDirectionIcon = queryEditorElement(root, 'layout-direction-icon', 'layout-direction-icon')
+    this.layoutAlgorithmIcon = queryEditorElement(root, 'layout-algorithm-icon', 'layout-algorithm-icon')
+    this.connectModeButton = requireEditorElement(root, 'connect-mode', 'connect-mode')
+    this.editSelectedButton = requireEditorElement(root, 'edit-selected', 'edit-selected')
+    this.deleteSelectedButton = requireEditorElement(root, 'delete-selected', 'delete-selected')
+    this.insertSelectedButton = requireEditorElement(root, 'insert-selected', 'insert-node-selected')
+    this.zoomInButton = requireEditorElement(root, 'zoom-in', 'zoom-in')
+    this.zoomOutButton = requireEditorElement(root, 'zoom-out', 'zoom-out')
+    this.fitGraphButton = requireEditorElement(root, 'fit-graph', 'fit-graph')
+    this.actionStatus = requireEditorElement(root, 'action-status', 'graph-action-status')
+    this.selectionStatus = queryEditorElement(root, 'selection-status', 'graph-selection-status')
+    this.undoButton = queryEditorElement(root, 'undo', 'undo-last')
+    this.redoButton = queryEditorElement(root, 'redo', 'redo-last')
+    this.emptyAddButton = queryEditorElement(root, 'empty-add-node', 'empty-add-node')
+    this.emptyImportButton = queryEditorElement(root, 'empty-import-graph', 'empty-import-graph')
+    this.importGraphInput = queryEditorElement(root, 'import-input', 'import-graph-input')
+    this.graphDump = queryEditorElement(root, 'graph-dump', 'graph-dump')
+    this.graphModalElement = queryEditorElement(root, 'modal', 'graph-modal')
+    this.graphModal = this.graphModalElement ? Modal.getOrCreateInstance(this.graphModalElement) : null
+    this.copyGraphJsonButton = queryEditorElement(root, 'copy-json', 'copy-graph-json')
+    this.downloadGraphJsonButton = queryEditorElement(root, 'download-json', 'download-graph-json')
+    this.importGraphFileButton = queryEditorElement(root, 'import-file', 'import-graph-file')
+    this.importGraphJsonButton = queryEditorElement(root, 'import-json', 'import-graph-json')
+    this.graphImportError = queryEditorElement(root, 'import-error', 'graph-import-error')
+    this.canvas = new GraphCanvas<TNode>(
       this.container,
       graph,
       this.viewport,
-      requireElement(root, '#graph-surface'),
+      requireEditorElement(root, 'surface', 'graph-surface'),
       (message) => this.setStatus(message),
       (nodeId) => this.selection.selectNode(nodeId),
       {
         layoutDirection: this.layoutDirectionSelect.value as LayoutDirection,
         layoutAlgorithm: this.layoutAlgorithmSelect.value as LayoutAlgorithm,
         history: this.history,
+        decorateNode: options.decorateNode,
+        getNodeAriaLabel: options.getNodeAriaLabel,
+        nodeRole: options.nodeRole,
+        getNodeDetails: options.getNodeDetails,
+        enableNodeDetailsPopover: options.enableNodeDetailsPopover,
       },
     )
     this.selection = new GraphSelectionController({
@@ -208,10 +264,10 @@ export class GraphEditor {
       },
       onSelectionChange: () => this.syncSelectionBar(),
       onSelectionStatus: (message) => this.setSelectionStatus(message),
-      onStatus: (message, options) => this.setStatus(message, options),
+      onStatus: (message, statusOptions) => this.setStatus(message, statusOptions),
     })
     this.contextMenu = new GraphContextMenu<GraphEditorAction>((action) => this.handleContextAction(action))
-    const selectionBarElement = root.querySelector<HTMLElement>('#graph-selection-bar')
+    const selectionBarElement = queryEditorElement<HTMLElement>(root, 'selection-bar', 'graph-selection-bar')
     if (selectionBarElement) {
       this.selectionBar = new GraphSelectionBar(selectionBarElement, (action) => this.handleSelectionBarAction(action))
       this.root.classList.add('graph-editor--has-selection-bar')
@@ -219,6 +275,9 @@ export class GraphEditor {
     this.unsubscribeHistory = this.history.subscribe(() => {
       this.syncHistoryButtons()
       this.syncSelectionBar()
+      if (this.storageKey) {
+        saveStoredGraph(this.storageKey, this.graph, this.storage)
+      }
       this.onGraphChange()
     })
     this.unsubscribeClipboard = this.clipboard.subscribe(() => this.syncSelectionBar())
@@ -282,7 +341,7 @@ export class GraphEditor {
     this.importGraphButton?.addEventListener('click', () => this.triggerFileImport(), { signal: listeners.signal })
     this.emptyAddButton?.addEventListener('click', () => {
       // The empty state is only shown with no nodes, and layout positions the
-      // new task, so a nominal position is enough.
+      // new node, so a nominal position is enough.
       this.placeNode({ x: 0, y: 0 })
     }, { signal: listeners.signal })
     this.emptyImportButton?.addEventListener('click', () => this.triggerFileImport(), { signal: listeners.signal })
@@ -409,7 +468,7 @@ export class GraphEditor {
       if (isEditablePath(event.composedPath())) {
         return
       }
-      if (document.querySelector('#graph-modal.show')
+      if (document.querySelector('.modal.show')
         || document.querySelector('.dropdown-menu[role="menu"]:not([hidden])')) {
         return
       }
@@ -426,8 +485,8 @@ export class GraphEditor {
       void this.selection.paste()
     }, { signal: listeners.signal })
 
-    this.showGraphButton.addEventListener('click', () => this.showGraph(), { signal: listeners.signal })
-    this.toggleShortcutsButton.addEventListener('click', () => this.toggleShortcuts(), { signal: listeners.signal })
+    this.showGraphButton?.addEventListener('click', () => this.showGraph(), { signal: listeners.signal })
+    this.toggleShortcutsButton?.addEventListener('click', () => this.toggleShortcuts(), { signal: listeners.signal })
     this.closeShortcutsButton?.addEventListener('click', () => this.setShortcutsVisible(false), { signal: listeners.signal })
     this.layoutDirectionSelect.addEventListener('change', () => {
       const value = this.layoutDirectionSelect.value as LayoutDirection
@@ -445,13 +504,18 @@ export class GraphEditor {
     }, { signal: listeners.signal })
 
     document.addEventListener('keydown', (event) => this.handleGlobalKeydown(event), { signal: listeners.signal })
+    if (this.storageKey) {
+      window.addEventListener('beforeunload', () => {
+        saveStoredGraph(this.storageKey!, this.graph, this.storage)
+      }, { signal: listeners.signal })
+    }
 
     this.canvas.mount()
     this.selectionBar?.mount()
 
-    const panel = document.getElementById('graph-shortcuts')
+    const panel = this.shortcutsPanel
     if (panel) {
-      const stored = localStorage.getItem('graph-shortcuts-visible')
+      const stored = this.readShortcutsPreference()
       const isSmall = window.matchMedia('(max-width: 767px)').matches
       // Touch-first devices should start with the panel closed even when wide
       // (tablets) or when a desktop-sized window persisted it open.
@@ -468,13 +532,12 @@ export class GraphEditor {
   private syncHistoryButtons(): void {
     const canUndo = this.history.canUndo
     const canRedo = this.history.canRedo
-    const history = this.actionStatus.closest('.graph-status-row')
-      ?.querySelector<HTMLElement>('#graph-history')
+    const statusRow = this.actionStatus.closest('.graph-status-row')
+    const history = statusRow?.querySelector<HTMLElement>('[data-graph-role="history"], #graph-history')
     if (history) {
       history.hidden = !canUndo && !canRedo
     }
-    this.actionStatus.closest('.graph-status-row')
-      ?.classList.toggle('graph-status-row--has-undo', canUndo || canRedo)
+    statusRow?.classList.toggle('graph-status-row--has-undo', canUndo || canRedo)
 
     if (this.undoButton) {
       this.undoButton.disabled = !canUndo
@@ -523,8 +586,8 @@ export class GraphEditor {
     this.pendingAddNode = !this.pendingAddNode
     this.syncAddNodeButton()
     const placingMessage = this.coarsePointer
-      ? 'Tap an empty area to place the task. Tap Add again to cancel.'
-      : 'Click an empty area to place the node. Press Esc to cancel.'
+      ? `Tap an empty area to place the ${this.itemLabel}. Tap Add again to cancel.`
+      : `Click an empty area to place the ${this.itemLabel}. Press Esc to cancel.`
     this.setStatus(this.pendingAddNode ? placingMessage : 'Node placement canceled.')
     if (!this.pendingAddNode) {
       window.setTimeout(() => {
@@ -551,6 +614,9 @@ export class GraphEditor {
   }
 
   private showGraph(): void {
+    if (!this.graphModal) {
+      return
+    }
     this.setGraphDumpText(this.exportJson())
     this.setImportError('')
     this.graphModal.show()
@@ -639,11 +705,11 @@ export class GraphEditor {
 
   private async handleFileImport(file: File): Promise<void> {
     const result = await this.importGraphFile(file)
-    const modalOpen = this.graphModalElement.classList.contains('show')
+    const modalOpen = Boolean(this.graphModalElement?.classList.contains('show'))
     if (result.ok) {
       this.setImportError('')
       if (modalOpen) {
-        this.graphModal.hide()
+        this.graphModal?.hide()
       }
       return
     }
@@ -659,19 +725,25 @@ export class GraphEditor {
     const result = await this.importGraphJson(this.getGraphDumpText())
     if (result.ok) {
       this.setImportError('')
-      this.graphModal.hide()
+      this.graphModal?.hide()
       return
     }
     this.setImportError(result.error)
   }
 
   private getGraphDumpText(): string {
+    if (!this.graphDump) {
+      return ''
+    }
     return this.graphDump instanceof HTMLTextAreaElement
       ? this.graphDump.value
       : (this.graphDump.textContent ?? '')
   }
 
   private setGraphDumpText(value: string): void {
+    if (!this.graphDump) {
+      return
+    }
     if (this.graphDump instanceof HTMLTextAreaElement) {
       this.graphDump.value = value
     } else {
@@ -701,7 +773,7 @@ export class GraphEditor {
 
     // Do not hijack keys while the modal or context menu is open; they own
     // their own keyboard handling (Escape, arrows, etc.).
-    if (document.querySelector('#graph-modal.show')
+    if (document.querySelector('.modal.show')
       || document.querySelector('.dropdown-menu[role="menu"]:not([hidden])')) {
       return
     }
@@ -824,26 +896,41 @@ export class GraphEditor {
   }
 
   private toggleShortcuts(): void {
-    const panel = document.getElementById('graph-shortcuts')
-    if (panel) {
-      this.setShortcutsVisible(panel.hidden)
+    if (this.shortcutsPanel) {
+      this.setShortcutsVisible(this.shortcutsPanel.hidden)
     }
   }
 
   private setShortcutsVisible(visible: boolean): void {
-    const panel = document.getElementById('graph-shortcuts')
+    const panel = this.shortcutsPanel
     if (!panel) return
     panel.hidden = !visible
-    this.toggleShortcutsButton.setAttribute('aria-expanded', String(visible))
-    localStorage.setItem('graph-shortcuts-visible', String(visible))
+    this.toggleShortcutsButton?.setAttribute('aria-expanded', String(visible))
+    this.writeShortcutsPreference(visible)
+  }
+
+  private readShortcutsPreference(): string | null {
+    try {
+      return localStorage.getItem('graph-shortcuts-visible')
+    } catch {
+      return null
+    }
+  }
+
+  private writeShortcutsPreference(visible: boolean): void {
+    try {
+      localStorage.setItem('graph-shortcuts-visible', String(visible))
+    } catch {
+      // Ignore restricted or full storage.
+    }
   }
 
   private syncAddNodeButton(): void {
     this.addNodeButton.classList.toggle('active', this.pendingAddNode)
     this.addNodeButton.setAttribute('aria-pressed', String(this.pendingAddNode))
     this.addNodeButton.title = this.pendingAddNode
-      ? this.coarsePointer ? 'Cancel adding a task' : 'Cancel add node (Esc)'
-      : this.coarsePointer ? 'Add task' : 'Add node (N)'
+      ? this.coarsePointer ? `Cancel adding ${this.itemLabel}` : `Cancel add ${this.itemLabel} (Esc)`
+      : this.coarsePointer ? `Add ${this.itemLabel}` : `Add ${this.itemLabel} (N)`
     this.syncSelectionBar()
   }
 
@@ -867,7 +954,12 @@ export class GraphEditor {
     this.selectionBar?.dispose()
     this.root.classList.remove('graph-editor--has-selection-bar')
     this.contextMenu.dispose()
+    this.graphModal?.dispose()
     this.canvas.dispose()
+    if (this.renderedShell) {
+      this.root.replaceChildren()
+      this.root.classList.remove('graph-editor')
+    }
   }
 
   private showContextMenu(event: MouseEvent): void {
@@ -1115,9 +1207,14 @@ export class GraphEditor {
     this.undo()
   }
 
+  /** Re-run node decorators, ARIA labels, and label truncation checks across rendered nodes. */
+  refreshNodes(): void {
+    this.canvas.refreshNodes()
+  }
+
   /**
-   * Run a demo-level mutation as one undoable action. The library does not
-   * know about task state; the demo supplies the mutation and message.
+   * Run a consumer-level mutation as one undoable action. The library records
+   * the graph snapshot and relies on the caller to perform the mutation.
    */
   recordHistory(label: string, message: string, mutate: () => void): void {
     this.history.record(label, message, mutate)

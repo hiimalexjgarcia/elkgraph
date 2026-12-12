@@ -34,12 +34,12 @@ function clone<T>(value: T): T {
  * are small for interactive graphs and make actions such as `removeNode()`
  * (which rewires edges) undoable without a command-specific inverse.
  */
-export class GraphHistory {
+export class GraphHistory<TNode extends GraphNode = GraphNode> {
   private readonly undoStack: GraphHistoryEntry[] = []
   private readonly redoStack: GraphHistoryEntry[] = []
   private readonly listeners = new Set<() => void>()
 
-  constructor(private readonly graph: Graph) {}
+  constructor(private readonly graph: Graph<TNode>) {}
 
   get canUndo(): boolean {
     return this.undoStack.length > 0
@@ -143,7 +143,7 @@ export class GraphHistory {
   }
 
   private restore(snapshot: GraphSnapshot): void {
-    const nodes = clone(snapshot.nodes)
+    const nodes = clone(snapshot.nodes) as TNode[]
     const edges = clone(snapshot.edges)
     this.graph.nodes.splice(0, this.graph.nodes.length, ...nodes)
     this.graph.edges.splice(0, this.graph.edges.length, ...edges)
