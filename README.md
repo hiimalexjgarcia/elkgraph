@@ -33,7 +33,7 @@ const editor = new GraphEditor(root, graph)
 editor.mount()
 ```
 
-`GraphEditor` expects the markup shown in `src/index.html`. Importing the library also registers the `<graph-node>` custom element.
+`GraphEditor` renders the standard editor shell automatically into an empty container element, or binds to custom markup following the structure in `src/index.html` / `createGraphEditorMarkup()`. Importing the library also registers the `<graph-node>` custom element.
 
 ## Build and test
 

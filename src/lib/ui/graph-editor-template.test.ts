@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { createGraphEditorMarkup } from './graph-editor-template'
+
+describe('createGraphEditorMarkup', () => {
+  it('generates generic node-oriented markup without task wording by default', () => {
+    const html = createGraphEditorMarkup()
+
+    expect(html.toLowerCase()).not.toContain('task')
+    expect(html).toContain('aria-label="Add node"')
+    expect(html).toContain('No nodes yet.')
+    expect(html).toContain('Add your first node')
+    expect(html).toContain('id="graph-canvas"')
+    expect(html).toContain('data-graph-role="canvas"')
+    expect(html).toContain('id="graph-viewport"')
+    expect(html).toContain('id="graph-surface"')
+    expect(html).toContain('id="graph-shortcuts"')
+    expect(html).toContain('id="graph-selection-bar"')
+    expect(html).toContain('id="graph-modal"')
+  })
+
+  it('applies custom labels and escapes HTML special characters', () => {
+    const html = createGraphEditorMarkup({
+      labels: {
+        item: 'task',
+        graphName: 'Task graph',
+        shortcutsTip: 'Check a task <script>"&\'',
+        emptyMessage: 'Empty <board>',
+      },
+    })
+
+    expect(html).toContain('aria-label="Add task"')
+    expect(html).toContain('aria-label="Task graph controls"')
+    expect(html).toContain('Empty &lt;board&gt;')
+    expect(html).toContain('Tip: Check a task &lt;script&gt;&quot;&amp;&#39; ')
+    expect(html).toContain('Add your first task')
+    expect(html).not.toContain('<script>')
+  })
+
+  it('prefixes IDs and matching references for multi-instance pages', () => {
+    const html = createGraphEditorMarkup({ idPrefix: 'sec-' })
+
+    expect(html).toContain('id="sec-graph-canvas"')
+    expect(html).toContain('id="sec-graph-viewport"')
+    expect(html).toContain('href="#sec-graph-viewport"')
+    expect(html).toContain('for="sec-layout-direction"')
+    expect(html).toContain('id="sec-layout-direction"')
+    expect(html).toContain('aria-controls="sec-graph-shortcuts"')
+    expect(html).toContain('id="sec-graph-shortcuts"')
+    expect(html).toContain('aria-labelledby="sec-graph-modal-title"')
+    expect(html).toContain('for="sec-graph-dump"')
+    expect(html).toContain('data-graph-role="canvas"')
+  })
+
+  it('omits optional sections when disabled', () => {
+    const html = createGraphEditorMarkup({
+      includeSelectionBar: false,
+      includeShortcutsPanel: false,
+      includeEmptyState: false,
+      includeImportExport: false,
+    })
+
+    expect(html).not.toContain('id="graph-selection-bar"')
+    expect(html).not.toContain('id="graph-shortcuts"')
+    expect(html).not.toContain('id="toggle-shortcuts"')
+    expect(html).not.toContain('id="graph-empty-state"')
+    expect(html).not.toContain('id="graph-modal"')
+    expect(html).not.toContain('id="export-graph"')
+    expect(html).not.toContain('id="import-graph"')
+    expect(html).not.toContain('id="show-graph"')
+    expect(html).toContain('id="graph-canvas"')
+    expect(html).toContain('id="add-node"')
+  })
+})

@@ -8,7 +8,7 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 const layoutDirections = new Set<LayoutDirection>(['DOWN', 'RIGHT', 'UP', 'LEFT'])
 const layoutAlgorithms = new Set<LayoutAlgorithm>(['layered', 'stress', 'force', 'radial', 'mrtree', 'box'])
 
-function resolveStorage(storage?: StorageLike): StorageLike | undefined {
+export function resolveStorage(storage?: StorageLike): StorageLike | undefined {
   if (storage !== undefined) {
     return storage
   }

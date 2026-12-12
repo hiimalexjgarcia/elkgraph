@@ -23,7 +23,26 @@ const editor = new GraphEditor(root, graph)
 editor.mount()
 ```
 
-`GraphEditor` reads the toolbar and canvas elements by id from `root`. Use the markup in [`src/index.html`](../src/index.html) as the reference layout. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` also persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The shortcuts panel opens by default on pointer devices, stays closed on narrow or touch-first devices, and can always be toggled from the toolbar. On touch-first devices it also lists the touch gestures. An optional `#empty-add-node` button adds the first node directly, and an optional `#empty-import-graph` button opens file import, so an empty-state card can offer primary actions.
+If `root` does not already contain a `#graph-canvas` / `[data-graph-role="canvas"]` element, `GraphEditor` automatically renders the standard toolbar, status row, shortcuts panel, viewport, touch selection bar, and JSON import/export modal via `renderGraphEditorShell()`. You can customize the generated shell with `options.template` (entity labels, optional sections, or an `idPrefix` for multi-editor pages) or call `createGraphEditorMarkup()` / `renderGraphEditorShell()` directly:
+
+```ts
+const editor = new GraphEditor(root, graph, {
+  template: {
+    labels: {
+      item: 'step',
+      graphName: 'Workflow',
+      shortcutsTip: 'Connect steps to define execution order.',
+    },
+    idPrefix: 'workflow-',
+    includeSelectionBar: true,
+    includeShortcutsPanel: true,
+    includeEmptyState: true,
+    includeImportExport: true,
+  },
+})
+```
+
+You can also supply your own markup with the matching `data-graph-role` attributes or legacy IDs. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The shortcuts panel opens by default on pointer devices, stays closed on narrow or touch-first devices, and can always be toggled from the toolbar. On touch-first devices it also lists the touch gestures. An optional `#empty-add-node` button adds the first node directly, and an optional `#empty-import-graph` button opens file import, so an empty-state card can offer primary actions.
 
 Fit-to-screen keeps at least `0.9` zoom on touch-first devices so node labels stay legible; when the graph is larger than the viewport it is pannable and pinch-zoomable below that point.
 
@@ -121,6 +140,49 @@ try {
 }
 ```
 
+## Custom node data and default labels
+
+`Graph<TNode>` accepts optional `defaultNodeLabel` and `normalizeNode` options so apps with domain-specific node fields can reuse `Graph` directly or via a minimal subclass:
+
+```ts
+interface StepNode extends GraphNode {
+  done: boolean
+}
+
+const graph = new Graph<StepNode>(
+  [{ id: 'a', label: 'A' }],
+  [],
+  {
+    defaultNodeLabel: 'New step',
+    normalizeNode: (node) => ({
+      ...node,
+      done: (node as Partial<StepNode>).done === true,
+    }),
+  },
+)
+```
+
+`nextUniqueLabel(base, existingLabels)` is also exported for generating non-colliding incremental labels.
+
+## Persisting to `localStorage`
+
+Pass `storageKey` (and optionally a custom `storage`) in `GraphEditorOptions` to persist edits automatically on recorded changes and `beforeunload`, and use `loadStoredGraph` / `loadStoredGraphData` / `saveStoredGraph` for startup loading:
+
+```ts
+import { Graph, GraphEditor, loadStoredGraph } from 'elkgraph'
+
+const STORAGE_KEY = 'my-graph-state'
+const graph = loadStoredGraph(
+  STORAGE_KEY,
+  (nodes, edges) => new Graph(nodes, edges),
+  () => new Graph([], []),
+)
+
+const editor = new GraphEditor(root, graph, {
+  storageKey: STORAGE_KEY,
+})
+```
+
 ## GraphCanvas (without the editor UI)
 
 `GraphEditor` is a convenience wrapper around `GraphCanvas`. You can mount the canvas directly:
@@ -143,9 +205,26 @@ canvas.mount()
 
 The canvas needs the same viewport/surface wrapper structure as the demo. See [`src/index.html`](../src/index.html).
 
-## Reacting to renders
+## Decorating nodes and touch details popover
 
-The canvas dispatches a bubbling `graph-rendered` event on its container after each completed render, once the node elements exist:
+`GraphCanvas` and `GraphEditor` support first-class node decoration and accessible-label hooks alongside the `graph-rendered` event:
+
+- `decorateNode(element, node, context)` runs after scene sync and inline label edits; `context.recordHistory(...)` records custom mutations in the shared undo stack and `context.refreshNodes()` re-syncs all node decorations without re-running layout.
+- `nodeRole`, `getNodeAriaLabel`, and `getNodeDetails` customize each `<graph-node>` element's ARIA role, accessible name, and touch details card metadata.
+- `<graph-node>` provides a `<slot name="start">` leading slot (with a 44 px touch-target area) alongside the default slot, sets native `title` hover tooltips on `.graph-node-label`, fades clipped labels (`.graph-node-label-truncated`), and opens a touch-only `GraphNodeDetailsPopover` when a clipped label is tapped (disable with `enableNodeDetailsPopover: false`).
+
+```ts
+const editor = new GraphEditor(root, graph, {
+  nodeRole: 'group',
+  getNodeAriaLabel: (node) => `Step: ${node.label}`,
+  getNodeDetails: (node) => ({ subtitle: 'Step', ariaLabel: 'Step details' }),
+  decorateNode: (element, node, context) => {
+    // Append a leading slot="start" accessory and toggle classes here.
+  },
+})
+```
+
+You can also listen to `graph-rendered` directly on `#graph-canvas`:
 
 ```ts
 container.addEventListener('graph-rendered', () => {
@@ -169,7 +248,7 @@ graph.getSuccessorIds('build')         // direct successors
 
 ## Demo persistence
 
-The demo stores the graph in `localStorage` and reloads it on the next visit. See [`src/demo/main.ts`](../src/demo/main.ts).
+The demo uses `loadStoredGraph` and `GraphEditorOptions.storageKey` to persist the graph in `localStorage`. See [`src/demo/main.ts`](../src/demo/main.ts).
 
 ## Notes
 

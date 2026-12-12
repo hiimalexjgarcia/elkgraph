@@ -21,6 +21,7 @@ export class GraphInteractionController {
   constructor(
     private readonly container: HTMLDivElement,
     private readonly graph: Graph,
+    private readonly onLabelChange?: (node: HTMLElementTagNameMap['graph-node'], id: string) => void,
   ) {}
 
   mount(): void {
@@ -38,9 +39,14 @@ export class GraphInteractionController {
   attachNode(node: HTMLElementTagNameMap['graph-node'], id: string): void {
     node.addEventListener('label-change', ({ detail }) => {
       this.graph.updateNodeLabel(id, detail.label)
-      // Label edits do not trigger a render, so keep the accessible name in
-      // sync with the same format the scene renderer uses.
-      node.setAttribute('aria-label', `Node: ${detail.label}`)
+      if (this.onLabelChange) {
+        this.onLabelChange(node, id)
+      } else {
+        // Label edits do not trigger a render, so keep the accessible name in
+        // sync with the same format the scene renderer uses.
+        node.setAttribute('aria-label', `Node: ${detail.label}`)
+        node.syncLabelTruncation()
+      }
     })
   }
 

@@ -2,7 +2,6 @@ import {
   Graph,
   type GraphEdge,
   type GraphNode,
-  type GraphPosition,
 } from '../lib/graph/graph'
 
 /**
@@ -39,41 +38,16 @@ export function isTaskReady(graph: Graph, taskId: string): boolean {
 
 /**
  * Graph variant for the demo that gives every node a completion flag and
- * task-like labels. The library `Graph` remains unchanged.
+ * task-like labels. The library `Graph` provides generic label/normalizer hooks.
  */
-export class TaskGraph extends Graph {
+export class TaskGraph extends Graph<TaskNode> {
   constructor(nodes: TaskNodeInput[], edges: GraphEdge[]) {
-    super(nodes, edges)
-    this.normalizeTaskNodes()
-  }
-
-  override replace(nodes: TaskNodeInput[], edges: GraphEdge[]): void {
-    super.replace(nodes, edges)
-    this.normalizeTaskNodes()
-  }
-
-  private normalizeTaskNodes(): void {
-    for (const node of this.nodes) {
-      const input = node as TaskNodeInput
-      ;(node as TaskNode).completed = input.completed === true
-    }
-  }
-
-  override addNode(position?: GraphPosition): GraphNode {
-    const node = super.addNode(position)
-    this.updateNodeLabel(node.id, this.nextTaskLabel())
-    ;(node as TaskNode).completed = false
-    return node
-  }
-
-  private nextTaskLabel(): string {
-    const base = 'New task'
-    const existing = new Set(this.nodes.map((node) => node.label))
-    if (!existing.has(base)) return base
-    for (let i = 2; i < 10000; i += 1) {
-      const candidate = `${base} ${i}`
-      if (!existing.has(candidate)) return candidate
-    }
-    return `${base} ${crypto.randomUUID().slice(0, 4)}`
+    super(nodes, edges, {
+      defaultNodeLabel: 'New task',
+      normalizeNode: (node) => ({
+        ...node,
+        completed: (node as TaskNodeInput).completed === true,
+      }),
+    })
   }
 }

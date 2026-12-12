@@ -1,6 +1,11 @@
 import type { Graph, GraphNode, GraphPosition } from '../graph/graph'
 import { layoutGraph } from '../layout/elk-layout'
 import type { LayoutDirection, LayoutAlgorithm } from '../layout/elk-layout'
+import {
+  GraphNodeDetailsPopover,
+  type NodeDetailsContent,
+} from '../ui/graph-node-details-popover'
+import type { GraphNodeElement } from '../ui/graph-node-element'
 import { GraphConnectionController } from './graph-connection-controller'
 import { GraphInteractionController } from './graph-interaction-controller'
 import { GraphNodeDragController } from './graph-node-drag-controller'
@@ -9,46 +14,93 @@ import { LayoutTransition } from './layout-transition'
 import { GraphViewportController } from './graph-viewport-controller'
 import { GraphSceneRenderer } from './graph-scene-renderer'
 
-export interface GraphCanvasOptions {
+export interface NodeDecorationContext<TNode extends GraphNode = GraphNode> {
+  graph: Graph<TNode>
+  /** Record a custom node mutation in the shared undo history (runs directly when no history is attached). */
+  recordHistory: (label: string, message: string, mutate: () => void) => void
+  /** Re-run node decorators and truncation checks without re-running ELK layout. */
+  refreshNodes: () => void
+}
+
+export type NodeDecorator<TNode extends GraphNode = GraphNode> = (
+  element: GraphNodeElement,
+  node: TNode,
+  context: NodeDecorationContext<TNode>,
+) => void
+
+export interface GraphCanvasOptions<TNode extends GraphNode = GraphNode> {
   layoutDirection?: LayoutDirection
   layoutAlgorithm?: LayoutAlgorithm
   /** When provided, connected-node creation is recorded as one undo step. */
-  history?: GraphHistory
+  history?: GraphHistory<TNode>
+  /** Optional hook called on each `<graph-node>` after scene sync and label edits. */
+  decorateNode?: NodeDecorator<TNode>
+  /** Custom accessible label builder for `<graph-node>` elements. */
+  getNodeAriaLabel?: (node: TNode, graph: Graph<TNode>) => string
+  /** Custom ARIA role applied to `<graph-node>` elements (defaults to `"button"`). */
+  nodeRole?: string
+  /** Optional provider for touch details popover metadata on truncated labels. */
+  getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
+  /** Set to `false` to disable the built-in touch details popover for clipped labels. */
+  enableNodeDetailsPopover?: boolean
 }
 
 /** Detail for the `graph-rendered` event dispatched on the canvas container. */
-export interface GraphRenderedDetail {
-  graph: Graph
+export interface GraphRenderedDetail<TNode extends GraphNode = GraphNode> {
+  graph: Graph<TNode>
 }
 
-export class GraphCanvas {
-  private readonly scene: GraphSceneRenderer
+const defaultAriaLabel = (node: GraphNode): string => `Node: ${node.label}`
+
+export class GraphCanvas<TNode extends GraphNode = GraphNode> {
+  private readonly scene: GraphSceneRenderer<GraphNode>
   private readonly interactions: GraphInteractionController
   private readonly dragController: GraphNodeDragController
   private readonly connectionController: GraphConnectionController
   private readonly transition: LayoutTransition
   private readonly viewportController: GraphViewportController
+  private readonly detailsPopover?: GraphNodeDetailsPopover<GraphNode>
   private renderGeneration = 0
   private mounted = false
   private disposed = false
   private readonly emptyState: HTMLElement | null
-  private readonly history?: GraphHistory
+  private readonly history?: GraphHistory<TNode>
+  private readonly decorateNode?: NodeDecorator<GraphNode>
+  private readonly getNodeAriaLabel: (node: GraphNode, graph: Graph) => string
+  private readonly decorationContext: NodeDecorationContext<GraphNode>
   private layoutDirection: LayoutDirection
   private layoutAlgorithm: LayoutAlgorithm
 
   constructor(
     private readonly container: HTMLDivElement,
-    private readonly graph: Graph,
+    private readonly graph: Graph<TNode>,
     private readonly viewport: HTMLDivElement,
     surface: HTMLDivElement,
     private readonly onStatus: (message: string) => void = () => {},
     private readonly onSelectNode: (nodeId: string) => void = () => {},
-    options: GraphCanvasOptions = {},
+    options: GraphCanvasOptions<TNode> = {},
   ) {
     this.layoutDirection = options.layoutDirection ?? 'DOWN'
     this.layoutAlgorithm = options.layoutAlgorithm ?? 'layered'
     this.history = options.history
-    this.scene = new GraphSceneRenderer(container)
+    this.decorateNode = options.decorateNode as NodeDecorator<GraphNode> | undefined
+    this.getNodeAriaLabel = (options.getNodeAriaLabel as ((node: GraphNode, graph: Graph) => string) | undefined)
+      ?? defaultAriaLabel
+    this.decorationContext = {
+      graph: this.graph,
+      recordHistory: (label, message, mutate) => {
+        if (this.history) {
+          this.history.record(label, message, mutate)
+        } else {
+          mutate()
+        }
+      },
+      refreshNodes: () => this.refreshNodes(),
+    }
+    this.scene = new GraphSceneRenderer(container, {
+      nodeRole: options.nodeRole,
+      getNodeAriaLabel: this.getNodeAriaLabel,
+    })
     this.viewportController = new GraphViewportController(
       viewport,
       surface,
@@ -57,7 +109,12 @@ export class GraphCanvas {
         this.onStatus(`Zoom ${Math.round(zoom * 100)}%`)
       },
     )
-    this.interactions = new GraphInteractionController(container, graph)
+    this.interactions = new GraphInteractionController(container, graph, (element, id) => {
+      const node = this.graph.getNode(id)
+      if (node) {
+        this.applyNodeDecoration(element, node)
+      }
+    })
     this.dragController = new GraphNodeDragController(
       container,
       graph,
@@ -89,8 +146,16 @@ export class GraphCanvas {
       suppressClick: () => this.viewportController.suppressClickOnce(),
       history: this.history,
     })
+    if (options.enableNodeDetailsPopover !== false) {
+      this.detailsPopover = new GraphNodeDetailsPopover<GraphNode>({
+        graph,
+        container,
+        host: viewport,
+        getDetails: options.getNodeDetails as ((node: GraphNode, graph: Graph) => NodeDetailsContent) | undefined,
+      })
+    }
     this.transition = new LayoutTransition()
-    this.emptyState = container.parentElement?.parentElement?.querySelector('#graph-empty-state') ?? null
+    this.emptyState = viewport.querySelector('[data-graph-role="empty-state"], #graph-empty-state')
   }
 
   mount(): void {
@@ -105,6 +170,7 @@ export class GraphCanvas {
     this.interactions.mount()
     this.dragController.mount()
     this.connectionController.mount()
+    this.detailsPopover?.mount()
     this.render().catch(console.error)
   }
 
@@ -115,6 +181,7 @@ export class GraphCanvas {
     this.disposed = true
     this.renderGeneration += 1
     this.transition.cancel()
+    this.detailsPopover?.dispose()
     this.viewportController.dispose()
     this.interactions.dispose()
     this.dragController.dispose()
@@ -161,7 +228,17 @@ export class GraphCanvas {
     }
   }
 
-  async addConnectedNode(sourceId: string, position: GraphPosition): Promise<GraphNode> {
+  /** Re-apply accessible labels, `decorateNode`, and label truncation across rendered nodes. */
+  refreshNodes(): void {
+    this.scene.nodeElements.forEach((element, id) => {
+      const node = this.graph.getNode(id)
+      if (node) {
+        this.applyNodeDecoration(element, node)
+      }
+    })
+  }
+
+  async addConnectedNode(sourceId: string, position: GraphPosition): Promise<TNode> {
     if (!this.graph.nodes.some(({ id }) => id === sourceId)) {
       throw new Error(`Cannot create a node for source "${sourceId}"`)
     }
@@ -195,6 +272,15 @@ export class GraphCanvas {
     return this.layoutDirection
   }
 
+  private applyNodeDecoration(element: GraphNodeElement, node: TNode): void {
+    const ariaLabel = this.getNodeAriaLabel(node, this.graph)
+    if (element.getAttribute('aria-label') !== ariaLabel) {
+      element.setAttribute('aria-label', ariaLabel)
+    }
+    this.decorateNode?.(element, node, this.decorationContext)
+    element.syncLabelTruncation()
+  }
+
   private updateEmptyState(): void {
     if (this.emptyState) {
       this.emptyState.hidden = this.graph.nodes.length > 0
@@ -223,13 +309,24 @@ export class GraphCanvas {
     })
 
     const initialRender = this.scene.sync(this.graph, layout, this.interactions)
+    if (this.decorateNode) {
+      this.scene.nodeElements.forEach((element, id) => {
+        const node = this.graph.getNode(id)
+        if (node) {
+          this.decorateNode!(element, node, this.decorationContext)
+        }
+      })
+    }
     // Node elements are created, removed and relabelled by the scene sync, so
     // announce the completed render for integrations that decorate nodes.
-    this.container.dispatchEvent(new CustomEvent<GraphRenderedDetail>('graph-rendered', {
+    this.container.dispatchEvent(new CustomEvent<GraphRenderedDetail<TNode>>('graph-rendered', {
       bubbles: true,
       composed: true,
       detail: { graph: this.graph },
     }))
+    this.scene.nodeElements.forEach((element) => {
+      element.syncLabelTruncation()
+    })
     const redundantIds = this.graph.findRedundantEdgeIds()
     const edgeSvg = this.scene.edgeSvg
 

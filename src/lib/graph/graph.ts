@@ -21,15 +21,50 @@ export interface GraphEdge {
   targetNodeId: string
 }
 
+/** Return `base`, or `base 2`, `base 3`, ... if `base` already exists. */
+export function nextUniqueLabel(base: string, existingLabels: Iterable<string>): string {
+  const existing = existingLabels instanceof Set ? existingLabels : new Set(existingLabels)
+  if (!existing.has(base)) {
+    return base
+  }
+  for (let i = 2; i < 10000; i += 1) {
+    const candidate = `${base} ${i}`
+    if (!existing.has(candidate)) {
+      return candidate
+    }
+  }
+  return `${base} ${crypto.randomUUID().slice(0, 4)}`
+}
+
+export interface GraphOptions<TNode extends GraphNode = GraphNode> {
+  /** Default label base used by `addNode()`, e.g. `'New node'` or `'New task'`. */
+  defaultNodeLabel?: string
+  /** Optional normalizer applied to initial, added, and replaced nodes. */
+  normalizeNode?: (node: GraphNode) => TNode
+}
+
 /** In-memory graph model: nodes and directed edges. */
-export class Graph {
+export class Graph<TNode extends GraphNode = GraphNode> {
+  readonly nodes: TNode[]
+  readonly edges: GraphEdge[]
+  private readonly defaultNodeLabel: string
+  private readonly normalizeNode: (node: GraphNode) => TNode
+
   constructor(
-    readonly nodes: GraphNode[],
-    readonly edges: GraphEdge[],
-  ) {}
+    nodes: Array<GraphNode | TNode>,
+    edges: GraphEdge[],
+    options: GraphOptions<TNode> = {},
+  ) {
+    this.defaultNodeLabel = options.defaultNodeLabel ?? 'New node'
+    this.normalizeNode = options.normalizeNode ?? ((node) => node as TNode)
+    this.nodes = options.normalizeNode
+      ? nodes.map((node) => options.normalizeNode!(node))
+      : (nodes as TNode[])
+    this.edges = edges
+  }
 
   /** Find a node by id. */
-  getNode(id: string): GraphNode | undefined {
+  getNode(id: string): TNode | undefined {
     return this.nodes.find((node) => node.id === id)
   }
 
@@ -53,25 +88,18 @@ export class Graph {
     return this.getOutgoingEdges(id).map((edge) => edge.targetNodeId)
   }
 
-  addNode(position?: GraphPosition): GraphNode {
-    const label = this.nextNodeLabel()
-    const node: GraphNode = { id: crypto.randomUUID(), label }
+  addNode(position?: GraphPosition): TNode {
+    const label = nextUniqueLabel(
+      this.defaultNodeLabel,
+      this.nodes.map((node) => node.label),
+    )
+    const baseNode: GraphNode = { id: crypto.randomUUID(), label }
     if (position) {
-      node.position = position
+      baseNode.position = position
     }
+    const node = this.normalizeNode(baseNode)
     this.nodes.push(node)
     return node
-  }
-
-  private nextNodeLabel(): string {
-    const base = 'New node'
-    const existing = new Set(this.nodes.map((n) => n.label))
-    if (!existing.has(base)) return base
-    for (let i = 2; i < 10000; i += 1) {
-      const candidate = `${base} ${i}`
-      if (!existing.has(candidate)) return candidate
-    }
-    return `${base} ${crypto.randomUUID().slice(0, 4)}`
   }
 
   addEdge(sourceNodeId: string, targetNodeId: string): GraphEdge {
@@ -218,12 +246,16 @@ export class Graph {
   }
 
   /** Replace all nodes and edges in place after validating DAG invariants. */
-  replace(nodes: GraphNode[], edges: GraphEdge[]): void {
+  replace(
+    nodes: ReadonlyArray<GraphNode | (GraphNode & Record<string, unknown>)>,
+    edges: ReadonlyArray<GraphEdge>,
+  ): void {
     const result = parseGraphData({ nodes, edges })
     if (!result.ok) {
       throw new Error(result.error)
     }
-    this.nodes.splice(0, this.nodes.length, ...result.data.nodes)
+    const normalized = result.data.nodes.map((node) => this.normalizeNode(node))
+    this.nodes.splice(0, this.nodes.length, ...normalized)
     this.edges.splice(0, this.edges.length, ...result.data.edges)
   }
 }
