@@ -48,31 +48,45 @@ Fit-to-screen keeps at least `0.9` zoom on touch-first devices so node labels st
 
 ## Undo, redo and clipboard
 
-`GraphEditor` keeps a snapshot history of the last 50 graph changes (including node adds, deletes, connections, label edits, and isolated-node drags) and supports copy, cut, paste and duplicate for the selected node.
+`GraphEditor` keeps a snapshot history of the last 50 graph changes (including node adds, deletes, connections, label edits, and isolated-node drags) and supports single- or multi-node selection (`Shift+Click`, `Shift+Drag` marquee, or `Ctrl/Cmd+A`) with copy, cut, paste, and duplicate.
 
 | Action | Shortcut |
 | --- | --- |
 | Undo | `Ctrl/Cmd+Z` |
 | Redo | `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` |
-| Copy node | `Ctrl/Cmd+C` |
-| Cut node | `Ctrl/Cmd+X` |
+| Copy selection | `Ctrl/Cmd+C` |
+| Cut selection | `Ctrl/Cmd+X` |
 | Paste | `Ctrl/Cmd+V` |
-| Duplicate node | `Ctrl/Cmd+D` |
+| Duplicate selection | `Ctrl/Cmd+D` |
+| Select all | `Ctrl/Cmd+A` |
+| Multi-select | `Shift+Click` / `Shift+Drag` |
 
-Every action is also in the node and empty-space context menus, so touch users reach them with a long-press. The optional `#undo-last` and `#redo-last` buttons live in a `.graph-history` element; they are disabled when the matching stack is empty and expose the action name in their tooltip.
+Every action is also in the node, edge, and empty-space context menus (with keyboard shortcut hints on pointer devices and custom `item` labels), so touch users reach them with a long-press. When the clipboard has content:
+
+- The empty-space context menu pastes at the clicked canvas coordinates, while repeated `Ctrl/Cmd+V` pastes cascade their offset (`+40px` per step).
+- The node context menu offers **Paste ... after** to wire the pasted fragment directly downstream of the target node.
+- The edge context menu offers **Paste ... here** to insert the pasted fragment between the edge's connected nodes (and pasting via `Ctrl/Cmd+V` or the touch selection bar **Paste** button while an edge is selected does the same).
+- On desktop viewports, the status row shows the active clipboard summary with a quick clear button; newly pasted nodes pulse briefly to highlight where they landed.
+
+The optional `#undo-last` and `#redo-last` buttons live in a `.graph-history` element; they are disabled when the matching stack is empty and expose the action name in their tooltip.
 
 On touch and narrow viewports, an optional `#graph-selection-bar` element containing `[data-selection-action]` buttons (`undo`, `redo`, `edit`, `copy`, `cut`, `insert`, `paste`, `delete`, `add`) acts as a bottom contextual toolbar. When `#graph-selection-bar` is present, it replaces the status-row `#graph-history` buttons on coarse/narrow viewports and automatically hides while inline label editing is active.
 
-Copy takes the node only. Cut also takes its incident edges, and paste reconnects them; edges whose endpoint is gone or that would duplicate or create a cycle are skipped. Once a cut fragment is pasted, subsequent pastes downgrade to copies so they do not re-wire incident edges or re-import the stale cut payload. Pasted nodes get new IDs and de-duplicated `(copy)` labels when an identical label already exists.
+Copy takes the selected nodes and any edges whose endpoints are both inside the selection. Cut also takes incident edges, and paste reconnects them; edges whose endpoint is gone or that would duplicate or create a cycle are skipped. Once a cut fragment is pasted, subsequent pastes downgrade to copies so they do not re-wire incident edges or re-import the stale cut payload. Pasted nodes get new IDs and de-duplicated `(copy)` labels (without nesting `(copy) (copy)`) when an identical label already exists. Pass `transformPastedNode(node, kind)` in `GraphEditorOptions` to customize or reset domain fields on pasted copies.
 
 Fragments are also written to the system clipboard as a versioned JSON envelope, so a paste in another tab works on desktop when the browser allows clipboard writes. Same-tab paste uses the in-memory fragment and does not depend on clipboard permissions.
 
-Shortcuts are ignored while a label input or another editable field has focus, and `Ctrl/Cmd+C` is left to the browser when text is selected. Clipboard and history commands can also be called directly:
+Shortcuts are ignored while a label input or another editable field has focus, and `Ctrl/Cmd+C` is left to the browser when text is selected. Clipboard, selection, and history commands can also be called directly:
 
 ```ts
+editor.selectAll()
 editor.copySelection()
 editor.cutSelection()
 await editor.paste()
+await editor.paste({ standalone: true, position: { x: 160, y: 120 } })
+await editor.pasteOnEdge(edgeId)
+await editor.pasteAfterNode(nodeId)
+editor.clearClipboard()
 editor.duplicateSelection()
 editor.undo()
 editor.redo()

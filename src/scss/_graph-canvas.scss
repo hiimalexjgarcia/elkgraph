@@ -312,6 +312,41 @@ graph-node.graph-node-selected {
     outline-offset: 2px;
 }
 
+@keyframes graph-node-paste-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(13, 110, 253, 0.55);
+    }
+    70% {
+        box-shadow: 0 0 0 10px rgba(13, 110, 253, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(13, 110, 253, 0);
+    }
+}
+
+graph-node.graph-node-pasted {
+    animation: graph-node-paste-pulse 800ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    graph-node.graph-node-pasted {
+        animation: none;
+    }
+}
+
+.graph-marquee-box {
+    position: absolute;
+    z-index: 1030;
+    pointer-events: none;
+    border: 1px dashed #0d6efd;
+    background: rgba(13, 110, 253, 0.1);
+    border-radius: 2px;
+}
+
+.graph-marquee-box[hidden] {
+    display: none;
+}
+
 @media (pointer: coarse) {
     /* Larger node visual area for touch selection and editing. */
     graph-node {
@@ -509,7 +544,91 @@ graph-node,
     opacity: 0.35;
 }
 
+.graph-clipboard-status {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 15rem;
+    margin-left: 0.5rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid rgba(13, 110, 253, 0.25);
+    background: rgba(13, 110, 253, 0.08);
+    color: #0a58ca;
+    font-size: 0.75rem;
+    line-height: 1.3;
+}
+
+.graph-clipboard-status[hidden] {
+    display: none;
+}
+
+.graph-clipboard-status--cut {
+    border-color: rgba(253, 126, 20, 0.4);
+    background: rgba(253, 126, 20, 0.1);
+    color: #994900;
+}
+
+.graph-clipboard-status__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.graph-clipboard-status__clear {
+    flex: 0 0 auto;
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.2rem;
+    opacity: 0.65;
+}
+
+.graph-clipboard-status__clear:hover {
+    opacity: 1;
+}
+
+.graph-context-menu .dropdown-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+}
+
+.graph-context-menu__label {
+    flex: 1 1 auto;
+}
+
+.graph-context-menu__shortcut {
+    flex: 0 0 auto;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.7rem;
+    font-family: var(--bs-font-monospace, monospace);
+    color: var(--bs-secondary-color, #6c757d);
+    background: var(--bs-secondary-bg, #e9ecef);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.2rem;
+}
+
+@media (hover: none), (pointer: coarse) {
+    .graph-context-menu__shortcut {
+        display: none;
+    }
+}
+
 @media (pointer: coarse), (max-width: 767px) {
+    .graph-clipboard-status {
+        max-width: 11.5rem;
+        margin-left: 0.35rem;
+        padding: 0.15rem 0.45rem;
+    }
+
+    .graph-clipboard-status__clear {
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0.2rem;
+    }
     /* Reserve room for the floating undo/redo controls so they never overlap the
        selection status. */
     .graph-status-row--has-undo {
@@ -582,6 +701,7 @@ graph-node,
     }
 
     .graph-selection-bar .btn {
+        position: relative;
         flex: 0 0 auto;
         display: inline-flex;
         align-items: center;
@@ -593,6 +713,36 @@ graph-node,
         white-space: nowrap;
         font-size: 0.875rem;
         -webkit-tap-highlight-color: transparent;
+    }
+
+    .graph-selection-bar .btn[data-badge]::after {
+        content: attr(data-badge);
+        position: absolute;
+        top: 2px;
+        right: 3px;
+        min-width: 1rem;
+        height: 1rem;
+        padding: 0 0.25rem;
+        border-radius: 999px;
+        background: #6c757d;
+        color: #fff;
+        font-size: 0.625rem;
+        font-weight: 600;
+        line-height: 1rem;
+        text-align: center;
+        pointer-events: none;
+    }
+
+    .graph-selection-bar .btn.graph-selection-bar__paste--ready {
+        border-color: #0d6efd;
+        color: #0a58ca;
+        background: rgba(13, 110, 253, 0.08);
+    }
+
+    .graph-selection-bar .btn.graph-selection-bar__paste--cut {
+        border-color: #fd7e14;
+        color: #994900;
+        background: rgba(253, 126, 20, 0.12);
     }
 
     .graph-selection-bar .btn[hidden] {
@@ -638,7 +788,9 @@ graph-node,
     right: 1rem;
     top: 7.5rem;
     z-index: 1050;
-    max-width: min(22rem, calc(100vw - 2rem));
+    max-width: min(23.5rem, calc(100vw - 2rem));
+    max-height: calc(100% - 8.5rem);
+    overflow-y: auto;
     padding: 0.75rem 1rem;
     color: var(--bs-body-color, #212529);
     background: var(--bs-body-bg, #fff);
@@ -815,7 +967,7 @@ graph-node,
 
     #graph-modal .btn-close,
     .graph-modal .btn-close {
-        filter: var(--bs-btn-close-white-filter, invert(1) grayscale(100%) brightness(200%));
+        filter: invert(1) grayscale(100%) brightness(200%);
     }
 
     #graph-modal .graph-json-editor,
@@ -873,6 +1025,79 @@ graph-node,
         outline-color: #0dcaf0;
     }
 
+    @keyframes graph-node-paste-pulse-dark {
+        0% {
+            box-shadow: 0 0 0 0 rgba(13, 202, 240, 0.55);
+        }
+        70% {
+            box-shadow: 0 0 0 10px rgba(13, 202, 240, 0);
+        }
+        100% {
+            box-shadow: 0 0 0 0 rgba(13, 202, 240, 0);
+        }
+    }
+
+    graph-node.graph-node-pasted {
+        animation-name: graph-node-paste-pulse-dark;
+    }
+
+    .graph-marquee-box {
+        border-color: #0dcaf0;
+        background: rgba(13, 202, 240, 0.12);
+    }
+
+    .graph-clipboard-status {
+        border-color: rgba(13, 202, 240, 0.35);
+        background: rgba(13, 202, 240, 0.12);
+        color: #6edff6;
+    }
+
+    .graph-clipboard-status--cut {
+        border-color: rgba(255, 193, 7, 0.4);
+        background: rgba(255, 193, 7, 0.12);
+        color: #ffda6a;
+    }
+
+    .graph-clipboard-status__clear {
+        filter: invert(1) grayscale(100%) brightness(200%);
+    }
+
+    .graph-context-menu {
+        background-color: #212529;
+        border-color: #495057;
+    }
+
+    .graph-context-menu .dropdown-item {
+        color: #f8f9fa;
+    }
+
+    .graph-context-menu .dropdown-item:hover,
+    .graph-context-menu .dropdown-item:focus,
+    .graph-context-menu .dropdown-item:focus-visible {
+        background-color: #343a40;
+        color: #f8f9fa;
+    }
+
+    .graph-context-menu .dropdown-item.text-danger {
+        color: #ea868f !important;
+    }
+
+    .graph-context-menu .dropdown-item.text-danger:hover,
+    .graph-context-menu .dropdown-item.text-danger:focus,
+    .graph-context-menu .dropdown-item.text-danger:focus-visible {
+        color: #f1aeb5 !important;
+    }
+
+    .graph-context-menu .dropdown-divider {
+        border-top-color: #495057;
+    }
+
+    .graph-context-menu__shortcut {
+        color: #adb5bd;
+        background: #343a40;
+        border-color: #6c757d;
+    }
+
     .graph-toolbar .btn:focus-visible {
         outline-color: #0dcaf0;
     }
@@ -896,6 +1121,23 @@ graph-node,
     .graph-selection-bar .btn-outline-danger {
         color: #ea868f;
         border-color: #ea868f;
+    }
+
+    .graph-selection-bar .btn[data-badge]::after {
+        background: #495057;
+        color: #f8f9fa;
+    }
+
+    .graph-selection-bar .btn.graph-selection-bar__paste--ready {
+        border-color: #0dcaf0;
+        color: #6edff6;
+        background: rgba(13, 202, 240, 0.12);
+    }
+
+    .graph-selection-bar .btn.graph-selection-bar__paste--cut {
+        border-color: #ffc107;
+        color: #ffda6a;
+        background: rgba(255, 193, 7, 0.14);
     }
 
     .graph-selection-bar .btn:focus-visible {
@@ -946,7 +1188,7 @@ graph-node,
     }
 
     .graph-shortcuts .btn-close {
-        filter: var(--bs-btn-close-filter, invert(1) grayscale(100%) brightness(200%));
+        filter: invert(1) grayscale(100%) brightness(200%);
     }
 
     .graph-shortcuts .text-secondary {
@@ -967,6 +1209,10 @@ graph-node,
     graph-node:focus,
     graph-node.graph-node-selected {
         outline-width: 3px;
+    }
+
+    .graph-marquee-box {
+        border-width: 2px;
     }
 
     .graph-edges path {
@@ -1009,6 +1255,27 @@ graph-node,
 #graph-editor,
 .graph-editor {
     position: relative;
+}
+
+.graph-editor [hidden] {
+    display: none !important;
+    visibility: hidden;
+}
+
+.graph-editor [hidden] .bi::before,
+.graph-editor .graph-modal:not(.show) .bi::before {
+    content: none !important;
+}
+
+@media (pointer: fine) and (min-width: 768px) {
+    .graph-selection-bar {
+        display: none !important;
+        visibility: hidden;
+    }
+
+    .graph-selection-bar .bi::before {
+        content: none !important;
+    }
 }
 
 @supports (padding: max(0px)) {

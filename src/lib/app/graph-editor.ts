@@ -6,13 +6,14 @@ import {
 } from '../ui/graph-editor-template'
 import type { NodeDetailsContent } from '../ui/graph-node-details-popover'
 import { GraphSelectionBar, type SelectionBarAction } from '../ui/graph-selection-bar'
-import { nodePositionFromCenter } from '../graph/node-geometry'
+import { nodePositionFromCenter, unclampedNodePositionFromCenter } from '../graph/node-geometry'
 import type { Graph, GraphNode, GraphPosition } from '../graph/graph'
 import { exportGraphJson, parseGraphJson, type GraphImportResult } from '../graph/graph-serialization'
 import type { LayoutAlgorithm, LayoutDirection } from '../layout/elk-layout'
 import { GraphCanvas, type NodeDecorator } from './graph-canvas'
-import { GraphClipboard } from './graph-clipboard'
+import { GraphClipboard, type ClipboardFragmentKind } from './graph-clipboard'
 import { GraphHistory, type GraphSnapshot } from './graph-history'
+import { GraphMarqueeSelectionController } from './graph-marquee-selection-controller'
 import { GraphSelectionController } from './graph-selection-controller'
 import { saveStoredGraph, type StorageLike } from './graph-storage'
 import {
@@ -45,17 +46,27 @@ const layoutAlgorithmIcons: Record<LayoutAlgorithm, string> = {
   box: 'bi-grid-3x3-gap',
 }
 
+export type { ClipboardFragmentKind }
+
+export type PastedNodeTransform<TNode extends GraphNode = GraphNode> = (
+  node: TNode,
+  kind: ClipboardFragmentKind,
+) => void
+
 type GraphEditorAction =
   | { type: 'edit-node'; nodeId: string }
   | { type: 'delete-node'; nodeId: string }
+  | { type: 'delete-selection' }
   | { type: 'delete-edge'; edgeId: string }
   | { type: 'insert-node'; edgeId: string }
+  | { type: 'paste-on-edge'; edgeId: string }
+  | { type: 'paste-after-node'; nodeId: string }
   | { type: 'add-node'; position: GraphPosition }
   | { type: 'connect-node'; nodeId: string }
   | { type: 'copy-node' }
   | { type: 'cut-node' }
   | { type: 'duplicate-node' }
-  | { type: 'paste' }
+  | { type: 'paste'; position?: GraphPosition }
 
 export interface GraphEditorOptions<TNode extends GraphNode = GraphNode> {
   /** Called after any undoable graph change, including undo and redo. */
@@ -78,6 +89,8 @@ export interface GraphEditorOptions<TNode extends GraphNode = GraphNode> {
   getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
   /** Set to `false` to disable the built-in touch details popover for clipped labels. */
   enableNodeDetailsPopover?: boolean
+  /** Optional hook run on each newly created node during paste/duplicate. */
+  transformPastedNode?: PastedNodeTransform<TNode>
 }
 
 function queryEditorElement<T extends Element>(
@@ -129,6 +142,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private readonly zoomOutButton: HTMLButtonElement
   private readonly fitGraphButton: HTMLButtonElement
   private readonly actionStatus: HTMLSpanElement
+  private readonly clipboardStatus: HTMLElement | null
+  private readonly clipboardLabel: HTMLElement | null
+  private readonly clearClipboardButton: HTMLButtonElement | null
   private readonly selectionStatus: HTMLSpanElement | null
   private readonly undoButton: HTMLButtonElement | null
   private readonly redoButton: HTMLButtonElement | null
@@ -146,6 +162,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private readonly contextMenu: GraphContextMenu<GraphEditorAction>
   private readonly selectionBar?: GraphSelectionBar
   private readonly canvas: GraphCanvas<TNode>
+  private readonly marquee: GraphMarqueeSelectionController
   private readonly selection: GraphSelectionController
   private readonly history: GraphHistory<TNode>
   private readonly clipboard: GraphClipboard
@@ -154,6 +171,8 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private readonly storageKey?: string
   private readonly storage?: StorageLike
   private readonly itemLabel: string
+  private readonly itemsLabel: string
+  private readonly modKey: string
   private readonly renderedShell: boolean
   private mounted = false
   private pendingAddNode = false
@@ -185,6 +204,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.storageKey = options.storageKey
     this.storage = options.storage
     this.itemLabel = options.template?.labels?.item?.trim() || 'node'
+    this.itemsLabel = options.template?.labels?.items?.trim() || `${this.itemLabel}s`
+    this.modKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+      ? '⌘'
+      : 'Ctrl+'
     if (!queryEditorElement(root, 'canvas', 'graph-canvas')) {
       renderGraphEditorShell(root, options.template)
       this.renderedShell = true
@@ -218,6 +241,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.zoomOutButton = requireEditorElement(root, 'zoom-out', 'zoom-out')
     this.fitGraphButton = requireEditorElement(root, 'fit-graph', 'fit-graph')
     this.actionStatus = requireEditorElement(root, 'action-status', 'graph-action-status')
+    this.clipboardStatus = queryEditorElement(root, 'clipboard-status', 'graph-clipboard-status')
+    this.clipboardLabel = this.clipboardStatus?.querySelector<HTMLElement>('[data-graph-role="clipboard-label"]') ?? null
+    this.clearClipboardButton = queryEditorElement(root, 'clear-clipboard', 'clear-clipboard')
     this.selectionStatus = queryEditorElement(root, 'selection-status', 'graph-selection-status')
     this.undoButton = queryEditorElement(root, 'undo', 'undo-last')
     this.redoButton = queryEditorElement(root, 'redo', 'redo-last')
@@ -256,6 +282,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       canvas: this.canvas,
       history: this.history,
       clipboard: this.clipboard,
+      itemLabel: this.itemLabel,
+      itemsLabel: this.itemsLabel,
+      transformPastedNode: options.transformPastedNode as
+        ((node: GraphNode, kind: ClipboardFragmentKind) => void) | undefined,
       buttons: {
         connect: this.connectModeButton,
         edit: this.editSelectedButton,
@@ -265,6 +295,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       onSelectionChange: () => this.syncSelectionBar(),
       onSelectionStatus: (message) => this.setSelectionStatus(message),
       onStatus: (message, statusOptions) => this.setStatus(message, statusOptions),
+    })
+    this.marquee = new GraphMarqueeSelectionController({
+      viewport: this.viewport,
+      container: this.container,
+      getSelectedNodeIds: () => this.selection.selectedNodeIds,
+      onSelectNodes: (ids) => this.selection.selectNodes(ids, { focus: false }),
+      suppressClick: () => this.canvas.suppressClickOnce(),
     })
     this.contextMenu = new GraphContextMenu<GraphEditorAction>((action) => this.handleContextAction(action))
     const selectionBarElement = queryEditorElement<HTMLElement>(root, 'selection-bar', 'graph-selection-bar')
@@ -280,7 +317,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       }
       this.onGraphChange()
     })
-    this.unsubscribeClipboard = this.clipboard.subscribe(() => this.syncSelectionBar())
+    this.unsubscribeClipboard = this.clipboard.subscribe(() => {
+      this.syncClipboardStatus()
+      this.syncSelectionBar()
+    })
   }
 
   mount(): void {
@@ -436,6 +476,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     }, { signal: listeners.signal })
     this.undoButton?.addEventListener('click', () => this.undo(), { signal: listeners.signal })
     this.redoButton?.addEventListener('click', () => this.redo(), { signal: listeners.signal })
+    this.clearClipboardButton?.addEventListener('click', () => {
+      this.clearClipboard()
+      this.setStatus('Clipboard cleared.', { transient: true })
+    }, { signal: listeners.signal })
 
     // Label edits update the model in GraphInteractionController, so capture
     // the pre-edit state here and commit when the label actually changes.
@@ -458,7 +502,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       const before = this.pendingLabelSnapshot
       this.pendingLabelSnapshot = undefined
       if (before) {
-        this.history.commit('Edit node label', 'Label restored.', before)
+        this.history.commit(`Edit ${this.itemLabel} label`, 'Label restored.', before)
       }
     }, { signal: listeners.signal })
 
@@ -511,6 +555,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     }
 
     this.canvas.mount()
+    this.marquee.mount()
     this.selectionBar?.mount()
 
     const panel = this.shortcutsPanel
@@ -526,6 +571,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.syncAddNodeButton()
     this.syncLayoutIcons()
     this.syncHistoryButtons()
+    this.syncClipboardStatus()
     this.syncSelectionBar()
   }
 
@@ -541,17 +587,19 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
 
     if (this.undoButton) {
       this.undoButton.disabled = !canUndo
+      const shortcut = `${this.modKey}Z`
       const title = canUndo && this.history.undoLabel
-        ? `Undo ${this.history.undoLabel.toLowerCase()} (Ctrl+Z)`
-        : 'Undo (Ctrl+Z)'
+        ? `Undo ${this.history.undoLabel.toLowerCase()} (${shortcut})`
+        : `Undo (${shortcut})`
       this.undoButton.title = title
       this.undoButton.setAttribute('aria-label', title)
     }
     if (this.redoButton) {
       this.redoButton.disabled = !canRedo
+      const shortcut = `${this.modKey}Shift+Z`
       const title = canRedo && this.history.redoLabel
-        ? `Redo ${this.history.redoLabel.toLowerCase()} (Ctrl+Shift+Z)`
-        : 'Redo (Ctrl+Shift+Z)'
+        ? `Redo ${this.history.redoLabel.toLowerCase()} (${shortcut})`
+        : `Redo (${shortcut})`
       this.redoButton.title = title
       this.redoButton.setAttribute('aria-label', title)
     }
@@ -585,13 +633,14 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     }
     this.pendingAddNode = !this.pendingAddNode
     this.syncAddNodeButton()
+    const cancelMessage = `${this.itemLabelCapitalized} placement canceled.`
     const placingMessage = this.coarsePointer
       ? `Tap an empty area to place the ${this.itemLabel}. Tap Add again to cancel.`
       : `Click an empty area to place the ${this.itemLabel}. Press Esc to cancel.`
-    this.setStatus(this.pendingAddNode ? placingMessage : 'Node placement canceled.')
+    this.setStatus(this.pendingAddNode ? placingMessage : cancelMessage)
     if (!this.pendingAddNode) {
       window.setTimeout(() => {
-        if (!this.pendingAddNode && this.actionStatus.textContent === 'Node placement canceled.') {
+        if (!this.pendingAddNode && this.actionStatus.textContent === cancelMessage) {
           this.actionStatus.textContent = ''
         }
       }, actionStatusDurationMs)
@@ -602,8 +651,8 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private placeNode(position: GraphPosition): void {
     const before = this.history.capture()
     const node = this.graph.addNode(position)
-    this.history.commit('Add node', 'Added node removed.', before)
-    this.setStatus('Node added.', { transient: true })
+    this.history.commit(`Add ${this.itemLabel}`, `Added ${this.itemLabel} removed.`, before)
+    this.setStatus(`${this.itemLabelCapitalized} added.`, { transient: true })
     this.canvas.render().then(() => {
       if (this.disposed || !this.graph.getNode(node.id)) {
         return
@@ -797,6 +846,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       if (event.shiftKey) {
         return
       }
+      if (key === 'a') {
+        event.preventDefault()
+        this.selectAll()
+        return
+      }
       if (key === 'c') {
         if (this.hasTextSelection()) {
           return
@@ -850,8 +904,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       case 'c':
       case 'C':
         event.preventDefault()
-        if (this.selection.selectionType !== 'node') {
-          this.setStatus('Select a node first, then press C to connect.', { transient: true })
+        if (!this.selection.selectedNodeId) {
+          this.setStatus(
+            this.selection.selectionType === 'node'
+              ? `Select a single ${this.itemLabel} to connect.`
+              : `Select a ${this.itemLabel} first, then press C to connect.`,
+            { transient: true },
+          )
           break
         }
         this.selection.toggleConnectMode()
@@ -880,7 +939,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         if (this.pendingAddNode) {
           this.pendingAddNode = false
           this.syncAddNodeButton()
-          this.setStatus('Node placement canceled.', { transient: true })
+          this.setStatus(`${this.itemLabelCapitalized} placement canceled.`, { transient: true })
           break
         }
         this.selection.clear()
@@ -955,6 +1014,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.root.classList.remove('graph-editor--has-selection-bar')
     this.contextMenu.dispose()
     this.graphModal?.dispose()
+    this.marquee.dispose()
     this.canvas.dispose()
     if (this.renderedShell) {
       this.root.replaceChildren()
@@ -985,9 +1045,20 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       if (!point) {
         return
       }
+      const position = unclampedNodePositionFromCenter(point)
       this.contextMenu.show([
-        ...(this.clipboard.hasContent ? [{ label: 'Paste node', action: { type: 'paste' as const } }] : []),
-        { label: 'Add node', action: { type: 'add-node', position: nodePositionFromCenter(point) } },
+        ...(this.clipboard.hasContent
+          ? [{
+            label: `Paste ${this.formatClipboardTarget()}`,
+            action: { type: 'paste' as const, position },
+            shortcut: this.shortcutHint('V'),
+          }]
+          : []),
+        {
+          label: `Add ${this.itemLabel}`,
+          action: { type: 'add-node', position },
+          shortcut: this.shortcutHint('N', false),
+        },
       ], x, y, this.addNodeButton)
     }
   }
@@ -1016,16 +1087,38 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   }
 
   private showNodeContextMenu(node: HTMLElementTagNameMap['graph-node'], x: number, y: number): void {
-    this.selection.selectNode(node.id)
     const bounds = node.getBoundingClientRect()
+    const menuX = x || bounds.left
+    const menuY = y || bounds.bottom
+    if (this.selection.isNodeSelected(node.id) && this.selection.selectedNodeIds.length > 1) {
+      const count = this.selection.selectedNodeIds.length
+      this.contextMenu.show([
+        { label: `Copy ${count} ${this.itemsLabel}`, action: { type: 'copy-node' }, shortcut: this.shortcutHint('C'), restoreFocus: true },
+        { label: `Cut ${count} ${this.itemsLabel}`, action: { type: 'cut-node' }, shortcut: this.shortcutHint('X') },
+        { label: `Duplicate ${count} ${this.itemsLabel}`, action: { type: 'duplicate-node' }, shortcut: this.shortcutHint('D') },
+        {
+          label: `Delete ${count} ${this.itemsLabel}`,
+          action: { type: 'delete-selection' },
+          destructive: true,
+          shortcut: this.shortcutHint('Del', false),
+          dividerBefore: true,
+        },
+      ], menuX, menuY, node)
+      return
+    }
+
+    this.selection.selectNode(node.id)
     this.contextMenu.show([
-      { label: 'Edit label', action: { type: 'edit-node', nodeId: node.id } },
-      { label: 'Copy node', action: { type: 'copy-node' } },
-      { label: 'Cut node', action: { type: 'cut-node' } },
-      { label: 'Duplicate node', action: { type: 'duplicate-node' } },
-      { label: 'Connect from here', action: { type: 'connect-node', nodeId: node.id } },
-      { label: 'Delete node', action: { type: 'delete-node', nodeId: node.id }, destructive: true },
-    ], x || bounds.left, y || bounds.bottom, node)
+      { label: 'Edit label', action: { type: 'edit-node', nodeId: node.id }, shortcut: this.shortcutHint('E', false) },
+      { label: `Copy ${this.itemLabel}`, action: { type: 'copy-node' }, shortcut: this.shortcutHint('C'), dividerBefore: true, restoreFocus: true },
+      { label: `Cut ${this.itemLabel}`, action: { type: 'cut-node' }, shortcut: this.shortcutHint('X') },
+      { label: `Duplicate ${this.itemLabel}`, action: { type: 'duplicate-node' }, shortcut: this.shortcutHint('D') },
+      ...(this.clipboard.hasContent
+        ? [{ label: `Paste ${this.formatClipboardTarget()} after`, action: { type: 'paste-after-node' as const, nodeId: node.id } }]
+        : []),
+      { label: 'Connect from here', action: { type: 'connect-node', nodeId: node.id }, shortcut: this.shortcutHint('C', false), dividerBefore: true },
+      { label: `Delete ${this.itemLabel}`, action: { type: 'delete-node', nodeId: node.id }, destructive: true, shortcut: this.shortcutHint('Del', false), dividerBefore: true },
+    ], menuX, menuY, node)
   }
 
   private showEdgeContextMenu(edge: SVGPathElement, x: number, y: number): void {
@@ -1037,8 +1130,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.selection.selectEdge(edgeId)
     const bounds = edge.getBoundingClientRect()
     this.contextMenu.show([
-      { label: 'Insert node', action: { type: 'insert-node', edgeId } },
-      { label: 'Delete edge', action: { type: 'delete-edge', edgeId }, destructive: true },
+      { label: `Insert ${this.itemLabel}`, action: { type: 'insert-node', edgeId }, shortcut: this.shortcutHint('N', false) },
+      ...(this.clipboard.hasContent
+        ? [{ label: `Paste ${this.formatClipboardTarget()} here`, action: { type: 'paste-on-edge' as const, edgeId }, shortcut: this.shortcutHint('V') }]
+        : []),
+      { label: 'Delete edge', action: { type: 'delete-edge', edgeId }, destructive: true, shortcut: this.shortcutHint('Del', false), dividerBefore: true },
     ], x || bounds.left, y || bounds.bottom, edge)
   }
 
@@ -1053,6 +1149,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         break
       case 'delete-node':
         this.selection.deleteNode(action.nodeId)
+        this.focusAddNode()
+        break
+      case 'delete-selection':
+        this.selection.deleteSelection()
         this.focusAddNode()
         break
       case 'delete-edge':
@@ -1078,7 +1178,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         this.duplicateSelection()
         break
       case 'paste':
-        void this.paste()
+        void this.selection.paste({ standalone: true, position: action.position })
+        break
+      case 'paste-on-edge':
+        void this.pasteOnEdge(action.edgeId)
+        break
+      case 'paste-after-node':
+        void this.pasteAfterNode(action.nodeId)
         break
     }
   }
@@ -1102,7 +1208,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       // clicked target's normal behavior.
       this.pendingAddNode = false
       this.syncAddNodeButton()
-      this.setStatus('Node placement canceled.', { transient: true })
+      this.setStatus(`${this.itemLabelCapitalized} placement canceled.`, { transient: true })
     }
     this.selection.handleCanvasClick(event, node, edge)
   }
@@ -1121,8 +1227,26 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     }
   }
 
-  paste(): Promise<void> {
-    return this.selection.paste()
+  paste(options?: { standalone?: boolean; position?: GraphPosition }): Promise<void> {
+    return this.selection.paste(options)
+  }
+
+  pasteOnEdge(edgeId: string): Promise<void> {
+    return this.selection.pasteOnEdge(edgeId)
+  }
+
+  pasteAfterNode(nodeId: string): Promise<void> {
+    return this.selection.pasteAfterNode(nodeId)
+  }
+
+  selectAll(): void {
+    if (this.selection.selectAllNodes()) {
+      this.setStatus(`Selected all ${this.graph.nodes.length} ${this.itemsLabel}.`, { transient: true })
+    }
+  }
+
+  clearClipboard(): void {
+    this.clipboard.clear()
   }
 
   duplicateSelection(): void {
@@ -1130,41 +1254,121 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   }
 
   undo(): void {
-    this.pendingLabelSnapshot = undefined
-    this.editingLabel = false
-    const entry = this.history.undo()
-    if (!entry) {
-      this.syncSelectionBar()
-      this.setStatus('Nothing to undo.', { transient: true })
-      return
-    }
-    this.selection.clear()
-    this.canvas.render().catch(console.error)
-    this.setStatus(entry.message, { transient: true })
+    this.applyHistoryStep('undo')
   }
 
   redo(): void {
+    this.applyHistoryStep('redo')
+  }
+
+  private applyHistoryStep(direction: 'undo' | 'redo'): void {
     this.pendingLabelSnapshot = undefined
     this.editingLabel = false
-    const entry = this.history.redo()
+    const beforeSignatures = new Map(
+      this.graph.nodes.map((node) => [node.id, `${node.label}|${node.position?.x},${node.position?.y}`]),
+    )
+    const activeElement = typeof document !== 'undefined' ? document.activeElement : null
+    const triggerButton = direction === 'undo' ? this.undoButton : this.redoButton
+    const siblingButton = direction === 'undo' ? this.redoButton : this.undoButton
+    const triggerHadFocus = Boolean(triggerButton && activeElement === triggerButton)
+
+    const entry = direction === 'undo' ? this.history.undo() : this.history.redo()
     if (!entry) {
       this.syncSelectionBar()
-      this.setStatus('Nothing to redo.', { transient: true })
+      this.setStatus(direction === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.', { transient: true })
       return
     }
+
+    if (direction === 'undo' && entry.cut && this.clipboard.kind === 'cut') {
+      this.clipboard.consumeCut()
+    }
     this.selection.clear()
-    this.canvas.render().catch(console.error)
-    this.setStatus(`Redo: ${entry.label.toLowerCase()}.`, { transient: true })
+    if (triggerHadFocus && triggerButton?.disabled && siblingButton && !siblingButton.disabled) {
+      siblingButton.focus()
+    }
+
+    const changedIds = this.graph.nodes
+      .filter((node) => beforeSignatures.get(node.id) !== `${node.label}|${node.position?.x},${node.position?.y}`)
+      .map((node) => node.id)
+
+    this.canvas.render().then(() => {
+      if (this.disposed || changedIds.length === 0) {
+        return
+      }
+      this.canvas.highlightNodes(changedIds)
+      requestAnimationFrame(() => this.canvas.revealNodes(changedIds))
+    }).catch(console.error)
+
+    const status = direction === 'undo'
+      ? entry.message
+      : `Redo: ${entry.label.toLowerCase()}.`
+    this.setStatus(status, { transient: true })
+  }
+
+  private get itemLabelCapitalized(): string {
+    return this.itemLabel.length === 0
+      ? 'Node'
+      : `${this.itemLabel[0].toUpperCase()}${this.itemLabel.slice(1)}`
+  }
+
+  private syncClipboardStatus(): void {
+    if (!this.clipboardStatus) {
+      return
+    }
+    const summary = this.clipboard.summary
+    if (!summary) {
+      this.clipboardStatus.hidden = true
+      this.clipboardStatus.classList.remove('graph-clipboard-status--cut')
+      if (this.clipboardLabel) {
+        this.clipboardLabel.textContent = ''
+      }
+      return
+    }
+    const prefix = summary.kind === 'cut' ? 'Cut' : 'Copied'
+    const text = summary.count === 1
+      ? `${prefix}: "${this.truncateLabel(summary.firstLabel)}"`
+      : `${prefix}: ${summary.count} ${this.itemsLabel}`
+    this.clipboardStatus.hidden = false
+    this.clipboardStatus.classList.toggle('graph-clipboard-status--cut', summary.kind === 'cut')
+    if (this.clipboardLabel) {
+      this.clipboardLabel.textContent = text
+    }
+  }
+
+  private truncateLabel(label: string, maxLength = 22): string {
+    return label.length > maxLength ? `${label.slice(0, maxLength - 1)}…` : label
+  }
+
+  private formatClipboardTarget(): string {
+    const summary = this.clipboard.summary
+    if (!summary) {
+      return this.itemLabel
+    }
+    return summary.count === 1
+      ? `"${this.truncateLabel(summary.firstLabel)}"`
+      : `${summary.count} ${this.itemsLabel}`
+  }
+
+  private shortcutHint(key: string, withMod = true): string | undefined {
+    if (this.coarsePointer) {
+      return undefined
+    }
+    return withMod ? `${this.modKey}${key}` : key
   }
 
   private syncSelectionBar(): void {
     this.selectionBar?.update({
       selectionType: this.selection.selectionType,
+      selectedNodeCount: this.selection.selectedNodeIds.length,
       canUndo: this.history.canUndo,
       canRedo: this.history.canRedo,
+      undoCount: this.history.undoCount,
+      redoCount: this.history.redoCount,
       undoLabel: this.history.undoLabel,
       redoLabel: this.history.redoLabel,
       hasClipboard: this.clipboard.hasContent,
+      clipboardKind: this.clipboard.kind,
+      clipboardSummary: this.clipboard.hasContent ? this.formatClipboardTarget() : undefined,
       pendingAddNode: this.pendingAddNode,
       editingLabel: this.editingLabel,
     })

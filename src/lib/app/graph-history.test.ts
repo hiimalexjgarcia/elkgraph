@@ -135,4 +135,25 @@ describe('GraphHistory', () => {
     history.undo()
     expect(graph.nodes.map(({ id }) => id)).toEqual(['a', 'b'])
   })
+
+  it('tracks undoCount, redoCount, and cut metadata across undo and redo', () => {
+    const graph = createGraph()
+    const history = new GraphHistory(graph)
+    expect(history.undoCount).toBe(0)
+    expect(history.redoCount).toBe(0)
+
+    history.record('Cut node', 'Node "B" restored.', () => graph.removeNode('b'), { cut: true })
+    expect(history.undoCount).toBe(1)
+    expect(history.redoCount).toBe(0)
+
+    const undone = history.undo()
+    expect(undone?.cut).toBe(true)
+    expect(history.undoCount).toBe(0)
+    expect(history.redoCount).toBe(1)
+
+    const redone = history.redo()
+    expect(redone?.cut).toBe(true)
+    expect(history.undoCount).toBe(1)
+    expect(history.redoCount).toBe(0)
+  })
 })

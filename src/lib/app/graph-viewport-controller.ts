@@ -26,6 +26,7 @@ export class GraphViewportController {
   private readonly coarsePointer = window.matchMedia('(pointer: coarse)').matches
   private zoom = 1
   private pan: Point = { x: 0, y: 0 }
+  private contentOrigin: Point = { x: 0, y: 0 }
   private contentWidth = 0
   private contentHeight = 0
   private panPointerId?: number
@@ -137,9 +138,10 @@ export class GraphViewportController {
     }, 0)
   }
 
-  setContentSize(width: number, height: number): void {
+  setContentSize(width: number, height: number, origin: Point = { x: 0, y: 0 }): void {
     this.contentWidth = width
     this.contentHeight = height
+    this.contentOrigin = origin
     this.updateSurfaceSize()
   }
 
@@ -171,26 +173,33 @@ export class GraphViewportController {
   }
 
   fitToScreen(): void {
-    if (this.contentWidth === 0 || this.contentHeight === 0) {
+    const boundsWidth = this.contentWidth - this.contentOrigin.x
+    const boundsHeight = this.contentHeight - this.contentOrigin.y
+    if (boundsWidth <= 0 || boundsHeight <= 0) {
       return
     }
 
     const scale = Math.min(
-      (this.viewport.clientWidth - fitViewportPadding) / this.contentWidth,
-      (this.viewport.clientHeight - fitViewportPadding) / this.contentHeight,
+      (this.viewport.clientWidth - fitViewportPadding) / boundsWidth,
+      (this.viewport.clientHeight - fitViewportPadding) / boundsHeight,
       1,
     )
     const lowerBound = this.coarsePointer ? minimumTouchFitZoom : minimumZoom
     this.zoom = Math.max(lowerBound, Math.min(maximumZoom, scale))
+    const centerX = this.contentOrigin.x + boundsWidth / 2
+    const centerY = this.contentOrigin.y + boundsHeight / 2
     this.pan = {
-      x: this.viewport.clientWidth / 2 - this.contentWidth * this.zoom / 2,
-      y: this.viewport.clientHeight / 2 - this.contentHeight * this.zoom / 2,
+      x: this.viewport.clientWidth / 2 - centerX * this.zoom,
+      y: this.viewport.clientHeight / 2 - centerY * this.zoom,
     }
     this.updateView()
   }
 
   private handlePointerDown(event: PointerEvent): void {
     if (event.pointerType === 'mouse' && event.button !== 0) {
+      return
+    }
+    if (event.shiftKey && event.pointerType !== 'touch') {
       return
     }
 

@@ -104,8 +104,10 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <li><kbd>+</kbd> / <kbd>-</kbd> Zoom in / out</li>${shortcutsJsonEntry}
           <li><kbd>Ctrl/Cmd+C</kbd> Copy selected ${item}</li>
           <li><kbd>Ctrl/Cmd+X</kbd> Cut selected ${item}</li>
-          <li><kbd>Ctrl/Cmd+V</kbd> Paste</li>
+          <li><kbd>Ctrl/Cmd+V</kbd> Paste (or onto selected edge)</li>
           <li><kbd>Ctrl/Cmd+D</kbd> Duplicate selected ${item}</li>
+          <li><kbd>Ctrl/Cmd+A</kbd> Select all ${items}</li>
+          <li><kbd>Shift+Click</kbd> / <kbd>Shift+Drag</kbd> Multi-select ${items}</li>
           <li><kbd>Ctrl/Cmd+Z</kbd> Undo</li>
           <li><kbd>Ctrl/Cmd+Shift+Z</kbd> Redo</li>
           <li><kbd>Esc</kbd> Clear selection / cancel</li>
@@ -293,6 +295,11 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <button id="${id('redo-last')}" data-graph-role="redo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (Ctrl+Shift+Z)" disabled>
             <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
           </button>
+        </span>
+        <span id="${id('graph-clipboard-status')}" data-graph-role="clipboard-status" class="graph-clipboard-status" hidden>
+          <i class="bi bi-clipboard" aria-hidden="true"></i>
+          <span data-graph-role="clipboard-label" class="graph-clipboard-status__label"></span>
+          <button id="${id('clear-clipboard')}" data-graph-role="clear-clipboard" type="button" class="btn-close graph-clipboard-status__clear" aria-label="Clear clipboard" title="Clear clipboard"></button>
         </span>
         <span id="${id('graph-selection-status')}" data-graph-role="selection-status" class="small text-secondary ms-2 graph-selection-status" aria-live="polite"></span>
       </div>${shortcutsPanel}
