@@ -104,12 +104,17 @@ function decorateTaskNode(
  */
 export function createTaskModeOptions(): Pick<
   GraphEditorOptions<TaskNode>,
-  'nodeRole' | 'getNodeAriaLabel' | 'getNodeDetails' | 'decorateNode'
+  'nodeRole' | 'getNodeAriaLabel' | 'getNodeDetails' | 'decorateNode' | 'transformPastedNode'
 > {
   return {
     nodeRole: 'group',
     getNodeAriaLabel: getTaskAriaLabel,
     getNodeDetails: getTaskDetails,
     decorateNode: decorateTaskNode,
+    transformPastedNode: (node, kind) => {
+      if (kind === 'copy') {
+        node.completed = false
+      }
+    },
   }
 }

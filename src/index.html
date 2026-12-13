@@ -6,8 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Task graph</title>
       <style>
-      .github-ribbon { position: fixed; top: 0; right: 0; z-index: 1031; width: 149px; height: 149px; overflow: hidden; }
-      .github-ribbon span { position: absolute; top: 38px; right: -42px; transform: rotate(45deg); background: #121621; color: #fff; padding: 4px 48px; font-size: 12px; font-weight: 600; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+      .github-ribbon { position: fixed; top: 0; right: 0; z-index: 1031; width: 149px; height: 149px; overflow: hidden; pointer-events: none; }
+      .github-ribbon span { position: absolute; top: 38px; right: -42px; transform: rotate(45deg); background: #121621; color: #fff; padding: 4px 48px; font-size: 12px; font-weight: 600; box-shadow: 0 2px 4px rgba(0,0,0,.3); pointer-events: auto; }
+      @media (min-width: 768px) {
+        #graph-editor .graph-toolbar,
+        #graph-editor .graph-status-row { padding-right: 112px; }
+        #graph-editor .graph-shortcuts { top: 9rem; max-height: calc(100% - 10rem); }
+      }
       @media (max-width: 767.98px) {
         .github-ribbon { display: none; }
       }

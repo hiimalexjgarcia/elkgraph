@@ -60,6 +60,9 @@ export class GraphInteractionController {
   }
 
   private focusNodeAtEvent(event: MouseEvent): void {
+    if (event.shiftKey) {
+      return
+    }
     const path = event.composedPath()
     if (isInteractivePath(path)) {
       return

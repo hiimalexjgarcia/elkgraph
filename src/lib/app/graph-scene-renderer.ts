@@ -10,6 +10,18 @@ export interface GraphSceneRendererOptions<TNode extends GraphNode = GraphNode> 
 
 const defaultAriaLabel = (node: GraphNode): string => `Node: ${node.label}`
 
+export function createEdgeLabelGetter(graph: Graph): (edgeId: string) => string {
+  return (edgeId: string): string => {
+    const edge = graph.edges.find((e) => e.id === edgeId)
+    if (!edge) return `Connection ${edgeId}`
+    const sourceNode = graph.nodes.find((n) => n.id === edge.sourceNodeId)
+    const targetNode = graph.nodes.find((n) => n.id === edge.targetNodeId)
+    const sourceLabel = sourceNode?.label || edge.sourceNodeId
+    const targetLabel = targetNode?.label || edge.targetNodeId
+    return `Edge from ${sourceLabel} to ${targetLabel}`
+  }
+}
+
 export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
   readonly nodeElements = new Map<string, HTMLElementTagNameMap['graph-node']>()
   private renderedEdges?: SVGSVGElement
@@ -93,16 +105,7 @@ export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
       return false
     }
 
-    const getEdgeLabel = (edgeId: string): string => {
-      const edge = graph.edges.find((e) => e.id === edgeId)
-      if (!edge) return `Connection ${edgeId}`
-      const sourceNode = graph.nodes.find((n) => n.id === edge.sourceNodeId)
-      const targetNode = graph.nodes.find((n) => n.id === edge.targetNodeId)
-      const sourceLabel = sourceNode?.label || edge.sourceNodeId
-      const targetLabel = targetNode?.label || edge.targetNodeId
-      return `Edge from ${sourceLabel} to ${targetLabel}`
-    }
-    this.renderedEdges = renderEdgeRoutes(layout.edges, layout.width, layout.height, getEdgeLabel)
+    this.renderedEdges = renderEdgeRoutes(layout.edges, layout.width, layout.height, createEdgeLabelGetter(graph))
     this.container.prepend(this.renderedEdges)
     return true
   }

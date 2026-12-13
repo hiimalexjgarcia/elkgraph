@@ -40,6 +40,7 @@ describe('computeSelectionBarState', () => {
       'delete',
     ])
     expect(view.buttons.paste.disabled).toBe(true)
+    expect(view.buttons.paste.label).toBe('Paste')
     expect(view.buttons.undo.disabled).toBe(true)
     expect(view.buttons.redo.disabled).toBe(true)
     expect(view.buttons.delete.label).toBe('Delete')
@@ -76,17 +77,62 @@ describe('computeSelectionBarState', () => {
       ...withoutClipboard,
       hasClipboard: true,
     }
+    const withView = computeSelectionBarState(withClipboard)
     expect(visibleActions(withClipboard)).toEqual(['undo', 'redo', 'insert', 'paste', 'delete'])
+    expect(withView.buttons.paste.label).toBe('Paste on edge')
+
+    const summarizedEdge = computeSelectionBarState({
+      ...withClipboard,
+      clipboardSummary: '"Build"',
+    })
+    expect(summarizedEdge.buttons.paste.label).toBe('Paste "Build" on edge')
+  })
+
+  it('hides edit and shows multi-node count in delete label when multiple nodes are selected', () => {
+    const view = computeSelectionBarState({
+      ...baseState,
+      selectionType: 'node',
+      selectedNodeCount: 3,
+      hasClipboard: true,
+      clipboardSummary: '"Build"',
+    })
+
+    expect(view.buttons.edit.visible).toBe(false)
+    expect(view.buttons.delete.label).toBe('Delete 3 items')
+    expect(view.buttons.paste.label).toBe('Paste "Build"')
+  })
+
+  it('preserves undoCount, redoCount, and clipboardKind inputs cleanly on view state', () => {
+    const view = computeSelectionBarState({
+      ...baseState,
+      canUndo: true,
+      canRedo: true,
+      undoCount: 4,
+      redoCount: 2,
+      undoLabel: 'Cut task',
+      redoLabel: 'Paste task',
+      hasClipboard: true,
+      clipboardKind: 'cut',
+      clipboardSummary: '"Build"',
+    })
+
+    expect(view.visible).toBe(true)
+    expect(view.buttons.undo).toMatchObject({ disabled: false, label: 'Undo cut task' })
+    expect(view.buttons.redo).toMatchObject({ disabled: false, label: 'Redo paste task' })
+    expect(view.buttons.paste.label).toBe('Paste "Build"')
   })
 
   it('collapses to undo, redo, paste, and add when nothing is selected with clipboard content', () => {
     const state: SelectionBarState = {
       ...baseState,
       hasClipboard: true,
+      clipboardSummary: '2 nodes',
     }
 
-    expect(computeSelectionBarState(state).visible).toBe(true)
+    const view = computeSelectionBarState(state)
+    expect(view.visible).toBe(true)
     expect(visibleActions(state)).toEqual(['undo', 'redo', 'paste', 'add'])
+    expect(view.buttons.paste.label).toBe('Paste 2 nodes')
   })
 
   it('shows only undo and redo when history exists with no selection or clipboard', () => {

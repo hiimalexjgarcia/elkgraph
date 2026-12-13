@@ -11,11 +11,16 @@ export type SelectionBarAction =
 
 export interface SelectionBarState {
   selectionType?: 'node' | 'edge'
+  selectedNodeCount?: number
   canUndo: boolean
   canRedo: boolean
+  undoCount?: number
+  redoCount?: number
   undoLabel?: string
   redoLabel?: string
   hasClipboard: boolean
+  clipboardKind?: 'copy' | 'cut'
+  clipboardSummary?: string
   pendingAddNode: boolean
   editingLabel: boolean
 }
@@ -58,6 +63,13 @@ function isSelectionBarAction(value: string | undefined): value is SelectionBarA
 export function computeSelectionBarState(state: SelectionBarState): SelectionBarViewModel {
   const hasNode = state.selectionType === 'node'
   const hasEdge = state.selectionType === 'edge'
+  const isMultiNode = hasNode && (state.selectedNodeCount ?? 1) > 1
+  const pasteLabel = hasEdge
+    ? state.clipboardSummary ? `Paste ${state.clipboardSummary} on edge` : 'Paste on edge'
+    : state.clipboardSummary ? `Paste ${state.clipboardSummary}` : 'Paste'
+  const deleteLabel = hasEdge
+    ? 'Delete edge'
+    : isMultiNode ? `Delete ${state.selectedNodeCount} items` : 'Delete'
   const visible = !state.editingLabel && (
     state.selectionType !== undefined
     || state.hasClipboard
@@ -84,7 +96,7 @@ export function computeSelectionBarState(state: SelectionBarState): SelectionBar
           : 'Redo',
       },
       edit: {
-        visible: hasNode,
+        visible: hasNode && !isMultiNode,
         disabled: false,
         label: 'Edit label',
       },
@@ -106,12 +118,12 @@ export function computeSelectionBarState(state: SelectionBarState): SelectionBar
       paste: {
         visible: hasNode || state.hasClipboard,
         disabled: !state.hasClipboard,
-        label: 'Paste',
+        label: pasteLabel,
       },
       delete: {
         visible: hasNode || hasEdge,
         disabled: false,
-        label: hasEdge ? 'Delete edge' : 'Delete',
+        label: deleteLabel,
       },
       add: {
         visible: state.selectionType === undefined && (state.hasClipboard || state.pendingAddNode),
@@ -183,10 +195,11 @@ export class GraphSelectionBar {
 
       const wasFocused = document.activeElement === button
       this.onAction(action)
-      if (wasFocused && button.hidden) {
-        const undo = this.buttons.get('undo')
-        if (undo && !undo.hidden && !undo.disabled && !this.element.hidden) {
-          undo.focus()
+      if (wasFocused && (button.hidden || button.disabled)) {
+        const siblingAction: SelectionBarAction = action === 'undo' ? 'redo' : 'undo'
+        const fallback = this.buttons.get(siblingAction)
+        if (fallback && !fallback.hidden && !fallback.disabled && !this.element.hidden) {
+          fallback.focus()
         }
       }
     }, { signal: listeners.signal })
@@ -204,10 +217,36 @@ export class GraphSelectionBar {
       if (action === 'undo' || action === 'redo') {
         button.title = buttonState.label
         button.setAttribute('aria-label', buttonState.label)
+        const count = action === 'undo' ? (state.undoCount ?? 0) : (state.redoCount ?? 0)
+        if (count > 0) {
+          button.dataset.badge = String(count)
+        } else {
+          delete button.dataset.badge
+        }
         continue
       }
 
       const defaults = this.defaults.get(action)
+      if (action === 'paste' || action === 'delete') {
+        const dynamic = action === 'paste'
+          ? state.selectionType === 'edge' || Boolean(state.clipboardSummary)
+          : state.selectionType === 'edge'
+            || (state.selectionType === 'node' && (state.selectedNodeCount ?? 1) > 1)
+        button.title = dynamic ? buttonState.label : (defaults?.title ?? buttonState.label)
+        button.setAttribute('aria-label', dynamic ? buttonState.label : (defaults?.ariaLabel ?? buttonState.label))
+        if (action === 'paste') {
+          button.classList.toggle(
+            'graph-selection-bar__paste--cut',
+            state.hasClipboard && state.clipboardKind === 'cut',
+          )
+          button.classList.toggle(
+            'graph-selection-bar__paste--ready',
+            state.hasClipboard && state.clipboardKind === 'copy',
+          )
+        }
+        continue
+      }
+
       if (action === 'add') {
         const pressed = Boolean(buttonState.pressed)
         button.classList.toggle('active', pressed)

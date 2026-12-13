@@ -2,6 +2,9 @@ export interface GraphContextMenuItem<TAction> {
   label: string
   action: TAction
   destructive?: boolean
+  shortcut?: string
+  dividerBefore?: boolean
+  restoreFocus?: boolean
 }
 
 export class GraphContextMenu<TAction> {
@@ -18,7 +21,7 @@ export class GraphContextMenu<TAction> {
   private readonly windowScrollListener = (): void => this.hide()
 
   constructor(private readonly onSelect: (action: TAction) => void) {
-    this.element.className = 'dropdown-menu'
+    this.element.className = 'dropdown-menu graph-context-menu'
     this.element.setAttribute('role', 'menu')
     this.element.hidden = true
     this.element.style.position = 'fixed'
@@ -47,20 +50,40 @@ export class GraphContextMenu<TAction> {
     }
 
     this.returnFocusTarget = returnFocusTarget
-    this.element.replaceChildren(
-      ...items.map(({ label, action, destructive }) => {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.className = destructive ? 'dropdown-item text-danger' : 'dropdown-item'
-        button.setAttribute('role', 'menuitem')
-        button.textContent = label
-        button.addEventListener('click', () => {
-          this.hide(false)
-          this.onSelect(action)
-        })
-        return button
-      }),
-    )
+    const children: HTMLElement[] = []
+    items.forEach(({ label, action, destructive, shortcut, dividerBefore, restoreFocus }, index) => {
+      if (dividerBefore && index > 0) {
+        const divider = document.createElement('hr')
+        divider.className = 'dropdown-divider'
+        divider.setAttribute('role', 'separator')
+        children.push(divider)
+      }
+
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = destructive ? 'dropdown-item text-danger' : 'dropdown-item'
+      button.setAttribute('role', 'menuitem')
+
+      const labelSpan = document.createElement('span')
+      labelSpan.className = 'graph-context-menu__label'
+      labelSpan.textContent = label
+      button.appendChild(labelSpan)
+
+      if (shortcut) {
+        const kbd = document.createElement('kbd')
+        kbd.className = 'graph-context-menu__shortcut'
+        kbd.setAttribute('aria-hidden', 'true')
+        kbd.textContent = shortcut
+        button.appendChild(kbd)
+      }
+
+      button.addEventListener('click', () => {
+        this.hide(Boolean(restoreFocus))
+        this.onSelect(action)
+      })
+      children.push(button)
+    })
+    this.element.replaceChildren(...children)
 
     this.element.hidden = false
     this.element.classList.add('show')

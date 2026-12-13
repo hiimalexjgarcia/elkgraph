@@ -12,7 +12,7 @@ import { GraphNodeDragController } from './graph-node-drag-controller'
 import type { GraphHistory } from './graph-history'
 import { LayoutTransition } from './layout-transition'
 import { GraphViewportController } from './graph-viewport-controller'
-import { GraphSceneRenderer } from './graph-scene-renderer'
+import { createEdgeLabelGetter, GraphSceneRenderer } from './graph-scene-renderer'
 
 export interface NodeDecorationContext<TNode extends GraphNode = GraphNode> {
   graph: Graph<TNode>
@@ -60,6 +60,7 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
   private readonly transition: LayoutTransition
   private readonly viewportController: GraphViewportController
   private readonly detailsPopover?: GraphNodeDetailsPopover<GraphNode>
+  private readonly highlightTimers = new Map<string, number>()
   private renderGeneration = 0
   private mounted = false
   private disposed = false
@@ -180,6 +181,8 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
     }
     this.disposed = true
     this.renderGeneration += 1
+    this.highlightTimers.forEach((timer) => window.clearTimeout(timer))
+    this.highlightTimers.clear()
     this.transition.cancel()
     this.detailsPopover?.dispose()
     this.viewportController.dispose()
@@ -209,23 +212,55 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
     this.viewportController.fitToScreen()
   }
 
-  /** Fit the graph when the node is not fully inside the viewport. */
-  revealNode(id: string): void {
-    const element = this.getNodeElement(id)
-    if (!element) {
-      return
-    }
+  suppressClickOnce(): void {
+    this.viewportController.suppressClickOnce()
+  }
 
-    const nodeRect = element.getBoundingClientRect()
+  highlightNodes(ids: readonly string[]): void {
+    for (const id of ids) {
+      const element = this.getNodeElement(id)
+      if (!element) {
+        continue
+      }
+      const existingTimer = this.highlightTimers.get(id)
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer)
+      }
+      element.classList.remove('graph-node-pasted')
+      void element.offsetWidth
+      element.classList.add('graph-node-pasted')
+      const timer = window.setTimeout(() => {
+        this.highlightTimers.delete(id)
+        element.classList.remove('graph-node-pasted')
+      }, 800)
+      this.highlightTimers.set(id, timer)
+    }
+  }
+
+  /** Fit the graph when any of the nodes are not fully inside the viewport. */
+  revealNodes(ids: readonly string[]): void {
     const viewRect = this.viewport.getBoundingClientRect()
     const margin = 8
-    const visible = nodeRect.left >= viewRect.left + margin
-      && nodeRect.right <= viewRect.right - margin
-      && nodeRect.top >= viewRect.top + margin
-      && nodeRect.bottom <= viewRect.bottom - margin
-    if (!visible) {
-      this.fitToScreen()
+    for (const id of ids) {
+      const element = this.getNodeElement(id)
+      if (!element) {
+        continue
+      }
+      const nodeRect = element.getBoundingClientRect()
+      const visible = nodeRect.left >= viewRect.left + margin
+        && nodeRect.right <= viewRect.right - margin
+        && nodeRect.top >= viewRect.top + margin
+        && nodeRect.bottom <= viewRect.bottom - margin
+      if (!visible) {
+        this.fitToScreen()
+        return
+      }
     }
+  }
+
+  /** Fit the graph when the node is not fully inside the viewport. */
+  revealNode(id: string): void {
+    this.revealNodes([id])
   }
 
   /** Re-apply accessible labels, `decorateNode`, and label truncation across rendered nodes. */
@@ -296,7 +331,7 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
 
     this.updateEmptyState()
 
-    this.viewportController.setContentSize(layout.width, layout.height)
+    this.viewportController.setContentSize(layout.width, layout.height, { x: layout.minX, y: layout.minY })
     this.transition.cancel()
     const startPositions = this.scene.captureStartPositions()
     const startRoutes = this.transition.routes
@@ -347,6 +382,7 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
       startPositions,
       startRoutes,
       layout,
+      getEdgeLabel: createEdgeLabelGetter(this.graph),
     })
     this.scene.markRedundantEdges(redundantIds)
     requestAnimationFrame(() => this.scene.markRedundantEdges(redundantIds))

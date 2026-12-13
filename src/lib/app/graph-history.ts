@@ -18,6 +18,8 @@ export interface GraphHistoryEntry {
   /** Status message shown after undoing the action. */
   message: string
   snapshot: GraphSnapshot
+  /** True when the recorded action cut nodes onto the clipboard. */
+  cut?: boolean
 }
 
 /** Number of undo steps kept in memory. */
@@ -49,6 +51,14 @@ export class GraphHistory<TNode extends GraphNode = GraphNode> {
     return this.redoStack.length > 0
   }
 
+  get undoCount(): number {
+    return this.undoStack.length
+  }
+
+  get redoCount(): number {
+    return this.redoStack.length
+  }
+
   /** Label of the action that `undo()` would revert. */
   get undoLabel(): string | undefined {
     return this.undoStack[this.undoStack.length - 1]?.label
@@ -71,18 +81,18 @@ export class GraphHistory<TNode extends GraphNode = GraphNode> {
    * Capture the graph, run a mutation, then push one history entry. The entry
    * is not pushed when the mutation throws.
    */
-  record(label: string, message: string, mutate: () => void): void {
+  record(label: string, message: string, mutate: () => void, options?: { cut?: boolean }): void {
     const before = this.capture()
     mutate()
-    this.push(label, message, before)
+    this.push(label, message, before, options)
   }
 
   /**
    * Push a pre-captured snapshot. Use this for asynchronous actions where the
    * snapshot has to be taken before awaiting a render.
    */
-  commit(label: string, message: string, before: GraphSnapshot): void {
-    this.push(label, message, before)
+  commit(label: string, message: string, before: GraphSnapshot, options?: { cut?: boolean }): void {
+    this.push(label, message, before, options)
   }
 
   undo(): GraphHistoryEntry | undefined {
@@ -95,6 +105,7 @@ export class GraphHistory<TNode extends GraphNode = GraphNode> {
       label: entry.label,
       message: entry.message,
       snapshot: this.capture(),
+      cut: entry.cut,
     })
     this.restore(entry.snapshot)
     this.emit()
@@ -111,6 +122,7 @@ export class GraphHistory<TNode extends GraphNode = GraphNode> {
       label: entry.label,
       message: entry.message,
       snapshot: this.capture(),
+      cut: entry.cut,
     })
     this.restore(entry.snapshot)
     this.emit()
@@ -132,8 +144,18 @@ export class GraphHistory<TNode extends GraphNode = GraphNode> {
     return () => this.listeners.delete(listener)
   }
 
-  private push(label: string, message: string, before: GraphSnapshot): void {
-    this.undoStack.push({ label, message, snapshot: before })
+  private push(
+    label: string,
+    message: string,
+    before: GraphSnapshot,
+    options?: { cut?: boolean },
+  ): void {
+    this.undoStack.push({
+      label,
+      message,
+      snapshot: before,
+      ...(options?.cut ? { cut: true } : {}),
+    })
     if (this.undoStack.length > historyLimit) {
       this.undoStack.shift()
     }

@@ -40,6 +40,8 @@ export interface EdgeRoute {
 export interface GraphLayout {
   nodes: Map<string, NodeLayout>
   edges: EdgeRoute[]
+  minX: number
+  minY: number
   width: number
   height: number
 }
@@ -63,11 +65,14 @@ export async function layoutGraph(graph: Graph, options: LayoutOptions = {}): Pr
 
   if (nodesToLayout.length === 0) {
     const nodes = new Map(isolatedPositions)
+    const values = Array.from(nodes.values())
     return {
       nodes,
       edges: [],
-      width: Math.max(0, ...Array.from(nodes.values(), ({ x, width }) => x + width)),
-      height: Math.max(0, ...Array.from(nodes.values(), ({ y, height }) => y + height)),
+      minX: Math.min(0, ...values.map(({ x }) => x)),
+      minY: Math.min(0, ...values.map(({ y }) => y)),
+      width: Math.max(0, ...values.map(({ x, width }) => x + width)),
+      height: Math.max(0, ...values.map(({ y, height }) => y + height)),
     }
   }
 
@@ -113,6 +118,7 @@ export async function layoutGraph(graph: Graph, options: LayoutOptions = {}): Pr
 
   const nodes = new Map(laidOutNodes)
   isolatedPositions.forEach(([id, position]) => nodes.set(id, position))
+  const values = Array.from(nodes.values())
   return {
     nodes,
     edges: (result.edges ?? []).map(({ id, sections }) => ({
@@ -123,7 +129,9 @@ export async function layoutGraph(graph: Graph, options: LayoutOptions = {}): Pr
         endPoint,
       ]),
     })),
-    width: Math.max(result.width, ...Array.from(nodes.values(), ({ x, width }) => x + width)),
-    height: Math.max(result.height, ...Array.from(nodes.values(), ({ y, height }) => y + height)),
+    minX: Math.min(0, ...values.map(({ x }) => x)),
+    minY: Math.min(0, ...values.map(({ y }) => y)),
+    width: Math.max(result.width, ...values.map(({ x, width }) => x + width)),
+    height: Math.max(result.height, ...values.map(({ y, height }) => y + height)),
   }
 }

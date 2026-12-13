@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { GraphHistory } from '../lib/app/graph-history'
 import { exportGraphJson, parseGraphJson } from '../lib/graph/graph-serialization'
-import { isNodeCompleted, isTaskReady, TaskGraph } from './task-graph'
+import { isNodeCompleted, isTaskReady, TaskGraph, type TaskNode } from './task-graph'
+import { createTaskModeOptions } from './task-mode'
 
 function buildTaskGraph(): TaskGraph {
   return new TaskGraph(
@@ -134,5 +135,20 @@ describe('TaskGraph', () => {
     expect(target.nodes.map((node) => node.id)).toEqual(['t1', 't2', 't3'])
     expect(isTaskReady(target, 't2')).toBe(true)
     expect(isTaskReady(target, 't3')).toBe(false)
+  })
+})
+
+describe('createTaskModeOptions transformPastedNode', () => {
+  it('clears completed state on copy while preserving it on cut', () => {
+    const { transformPastedNode } = createTaskModeOptions()
+    expect(transformPastedNode).toBeDefined()
+
+    const copied: TaskNode = { id: 't1', label: 'Build', completed: true }
+    transformPastedNode!(copied, 'copy')
+    expect(copied.completed).toBe(false)
+
+    const cut: TaskNode = { id: 't2', label: 'Deploy', completed: true }
+    transformPastedNode!(cut, 'cut')
+    expect(cut.completed).toBe(true)
   })
 })

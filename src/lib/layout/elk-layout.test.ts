@@ -61,4 +61,19 @@ describe('layoutGraph', () => {
     expect(bDown.y).toBeGreaterThan(aDown.y)
     expect(bRight.x).toBeGreaterThan(aRight.x)
   })
+
+  it('tracks negative minX/minY bounds when isolated nodes sit left or above origin', async () => {
+    const layout = await layoutGraph(new Graph(
+      [
+        { id: 'a', label: 'A', position: { x: -120, y: -40 } },
+        { id: 'b', label: 'B', position: { x: 80, y: 60 } },
+      ],
+      [],
+    ))
+
+    expect(layout.minX).toBe(-120)
+    expect(layout.minY).toBe(-40)
+    expect(layout.width).toBe(80 + graphNodeWidth)
+    expect(layout.height).toBe(60 + graphNodeHeight)
+  })
 })

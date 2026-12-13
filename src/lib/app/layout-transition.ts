@@ -30,6 +30,7 @@ export interface LayoutTransitionParams {
   startPositions: Map<string, GraphPosition>
   startRoutes: EdgeRoute[]
   layout: GraphLayout
+  getEdgeLabel?: (edgeId: string) => string
 }
 
 export class LayoutTransition {
@@ -59,6 +60,7 @@ export class LayoutTransition {
     startPositions,
     startRoutes,
     layout,
+    getEdgeLabel,
   }: LayoutTransitionParams): void {
     const movingConnectedNodeIds = getMovedConnectedNodeIds(
       connectedNodeIds,
@@ -76,7 +78,7 @@ export class LayoutTransition {
 
     if (movingNodes.length === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.setNodePositions(layout, nodeElements)
-      updateEdgeRoutes(svg, layout.edges, layout.width, layout.height)
+      updateEdgeRoutes(svg, layout.edges, layout.width, layout.height, getEdgeLabel)
       this.currentRoutes = layout.edges
       return
     }
@@ -105,7 +107,7 @@ export class LayoutTransition {
         layout.edges,
         easedProgress,
       )
-      updateEdgeRoutes(svg, this.currentRoutes, animationWidth, animationHeight)
+      updateEdgeRoutes(svg, this.currentRoutes, animationWidth, animationHeight, getEdgeLabel)
 
       if (progress < 1) {
         this.animationFrame = requestAnimationFrame(animate)
@@ -115,7 +117,7 @@ export class LayoutTransition {
           node.style.left = `${target.x}px`
           node.style.top = `${target.y}px`
         })
-        updateEdgeRoutes(svg, layout.edges, layout.width, layout.height)
+        updateEdgeRoutes(svg, layout.edges, layout.width, layout.height, getEdgeLabel)
         this.currentRoutes = layout.edges
       }
     }
