@@ -23,7 +23,7 @@ const editor = new GraphEditor(root, graph)
 editor.mount()
 ```
 
-If `root` does not already contain a `#graph-canvas` / `[data-graph-role="canvas"]` element, `GraphEditor` automatically renders the standard toolbar, status row, shortcuts panel, viewport, touch selection bar, and JSON import/export modal via `renderGraphEditorShell()`. You can customize the generated shell with `options.template` (entity labels, optional sections, or an `idPrefix` for multi-editor pages) or call `createGraphEditorMarkup()` / `renderGraphEditorShell()` directly:
+If `root` does not already contain a `#graph-canvas` / `[data-graph-role="canvas"]` element, `GraphEditor` automatically renders the standard toolbar, status row, shortcuts panel, viewport, touch selection bar, and JSON import/export modal via `renderGraphEditorShell()`. That default shell uses Bootstrap 5 CSS and Bootstrap Icons CSS for layout and icons (no Bootstrap JavaScript is required). You can customize the generated shell with `options.template` (entity labels, optional sections, or an `idPrefix` for multi-editor pages) or call `createGraphEditorMarkup()` / `renderGraphEditorShell()` directly:
 
 ```ts
 const editor = new GraphEditor(root, graph, {
@@ -92,7 +92,7 @@ editor.undo()
 editor.redo()
 ```
 
-Demo-specific mutations can join the same history through the recorder hook:
+Consumer-specific mutations can join the same history through the recorder hook:
 
 ```ts
 editor.recordHistory('Toggle task completion', 'Completion restored.', () => {
@@ -100,11 +100,11 @@ editor.recordHistory('Toggle task completion', 'Completion restored.', () => {
 })
 ```
 
-`GraphEditorOptions.onGraphChange` runs after every recorded change, undo and redo, which makes it a convenient persistence point.
+`GraphEditorOptions.onGraphChange` runs after every recorded change, undo and redo, which makes it a convenient persistence point. `GraphHistory` is also exported directly from `'elkgraph'` for custom `GraphCanvas` integrations.
 
 ## Exporting and importing JSON
 
-Graphs serialize to a versioned JSON envelope (`{ version: 1, nodes, edges }`) that preserves node positions and extra own properties (such as the demo's `completed` flag). `parseGraphJson` / `parseGraphData` also accept unversioned `{ nodes, edges }` payloads and enforce all DAG invariants (unique non-empty IDs, valid endpoints, no self-loops, no duplicate edges, no cycles).
+Graphs serialize to a versioned JSON envelope (`{ version: 1, nodes, edges }`) that preserves node positions and extra own properties (such as custom domain flags). `parseGraphJson` / `parseGraphData` also accept unversioned `{ nodes, edges }` payloads and enforce all DAG invariants (unique non-empty IDs, valid endpoints, no self-loops, no duplicate edges, no cycles).
 
 ```ts
 import { exportGraphJson, parseGraphJson, serializeGraph } from 'elkgraph'
@@ -199,10 +199,22 @@ const editor = new GraphEditor(root, graph, {
 
 ## GraphCanvas (without the editor UI)
 
-`GraphEditor` is a convenience wrapper around `GraphCanvas`. You can mount the canvas directly:
+`GraphEditor` wraps `GraphCanvas` with the toolbar, selection bar, context menu, and JSON modal. If you want to embed only the interactive graph canvas without Bootstrap CSS, mount `GraphCanvas` directly inside a three-element viewport/surface/canvas container:
+
+```html
+<div id="graph-viewport" class="graph-viewport">
+  <div id="graph-surface" class="graph-surface">
+    <div id="graph-canvas" class="graph-canvas"></div>
+  </div>
+</div>
+```
 
 ```ts
-import { GraphCanvas } from 'elkgraph'
+import { Graph, GraphCanvas, GraphHistory } from 'elkgraph'
+import 'elkgraph/styles.css'
+
+const graph = new Graph([{ id: 'a', label: 'A' }], [])
+const history = new GraphHistory(graph)
 
 const canvas = new GraphCanvas(
   container,   // #graph-canvas
@@ -211,13 +223,11 @@ const canvas = new GraphCanvas(
   surface,     // #graph-surface
   (message) => console.log(message), // status callback
   (nodeId) => console.log('selected', nodeId), // node selection callback
-  { layoutDirection: 'RIGHT', layoutAlgorithm: 'layered' },
+  { layoutDirection: 'RIGHT', layoutAlgorithm: 'layered', history },
 )
 
 canvas.mount()
 ```
-
-The canvas needs the same viewport/surface wrapper structure as the demo. See [`src/index.html`](../src/index.html).
 
 ## Decorating nodes and touch details popover
 
@@ -262,10 +272,10 @@ graph.getSuccessorIds('build')         // direct successors
 
 ## Demo persistence
 
-The demo uses `loadStoredGraph` and `GraphEditorOptions.storageKey` to persist the graph in `localStorage`. See [`src/demo/main.ts`](../src/demo/main.ts).
+The demo uses `loadStoredGraph` and `GraphEditorOptions.storageKey` to persist the graph in `localStorage`. See [`demo/main.ts`](../demo/main.ts).
 
 ## Notes
 
 - `elkjs` is a peer dependency.
-- Bootstrap CSS is only needed by the demo UI, not by the canvas itself.
-- Importing the package registers the `<graph-node>` custom element.
+- `GraphCanvas` needs only `elkgraph/styles.css`; Bootstrap 5 CSS and Bootstrap Icons CSS are only needed if you use `GraphEditor`'s default shell markup (no Bootstrap JS is required).
+- Importing `'elkgraph'` registers the `<graph-node>` custom element in browser environments while remaining safe in Node/SSR contexts.

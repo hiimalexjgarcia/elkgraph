@@ -5,23 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.build.json && vite build --config vite.config.lib.js",
+    "build": "vite build --config vite.config.lib.js && sass src/styles/index.scss dist/styles.css --style=compressed --no-source-map && tsc -p tsconfig.build.json",
     "build:demo": "vite build --config vite.config.js",
-    "preview": "vite preview",
-    "test": "vitest run",
-    "build:lib": "vite build --mode lib"
+    "preview": "vite preview --config vite.config.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "devDependencies": {
+    "bootstrap": "^5.3.8",
+    "bootstrap-icons": "^1.13.2",
+    "elkjs": "^0.12.0",
     "sass": "^1.79.3",
     "typescript": "^5.2.2",
     "vite": "^8.1.6",
     "vitest": "^5.1.1"
-  },
-  "dependencies": {
-    "@popperjs/core": "^2.11.8",
-    "bootstrap": "^5.3.8",
-    "bootstrap-icons": "^1.13.2",
-    "elkjs": "^0.12.0"
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true
