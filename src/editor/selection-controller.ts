@@ -1,0 +1,440 @@
+import type { Graph, GraphNode } from '../graph/graph'
+import type { GraphHistory } from '../graph/graph-history'
+import { nodePositionFromCenter } from '../graph/node-geometry'
+import type { GraphCanvas } from '../canvas/graph-canvas'
+import { connectNodes } from '../canvas/connection-controller'
+import { isInteractivePath } from '../dom/interaction'
+import { resolveEditorLabels, type ResolvedEditorLabels } from './editor-labels'
+
+export type GraphSelection =
+  | { type: 'node'; ids: string[] }
+  | { type: 'edge'; id: string }
+
+export interface GraphSelectionButtons {
+  connect: HTMLButtonElement
+  edit: HTMLButtonElement
+  delete: HTMLButtonElement
+  insert: HTMLButtonElement
+}
+
+export interface GraphSelectionControllerOptions {
+  container: HTMLDivElement
+  graph: Graph
+  canvas: GraphCanvas
+  buttons: GraphSelectionButtons
+  history: GraphHistory
+  labels?: ResolvedEditorLabels
+  itemLabel?: string
+  itemsLabel?: string
+  onSelectionChange?: (selection: GraphSelection | undefined) => void
+  onSelectionStatus?: (message: string) => void
+  onStatus?: (message: string, options?: { transient?: boolean }) => void
+}
+
+/**
+ * Owns node/edge selection state, connect mode, and node/edge deletion or
+ * edge-insertion edits.
+ */
+export class GraphSelectionController {
+  private selection?: GraphSelection
+  private connectMode = false
+  private connectSourceId?: string
+  private readonly container: HTMLDivElement
+  private readonly graph: Graph
+  private readonly canvas: GraphCanvas
+  private readonly buttons: GraphSelectionButtons
+  private readonly history: GraphHistory
+  private readonly labels: ResolvedEditorLabels
+  private readonly onSelectionChange: (selection: GraphSelection | undefined) => void
+  private readonly onSelectionStatus: (message: string) => void
+  private readonly onStatus: (message: string, options?: { transient?: boolean }) => void
+
+  constructor(options: GraphSelectionControllerOptions) {
+    this.container = options.container
+    this.graph = options.graph
+    this.canvas = options.canvas
+    this.buttons = options.buttons
+    this.history = options.history
+    this.labels = options.labels ?? resolveEditorLabels({
+      item: options.itemLabel,
+      items: options.itemsLabel,
+    })
+    this.onSelectionChange = options.onSelectionChange ?? (() => {})
+    this.onSelectionStatus = options.onSelectionStatus ?? (() => {})
+    this.onStatus = options.onStatus ?? (() => {})
+  }
+
+  get selectionType(): GraphSelection['type'] | undefined {
+    return this.selection?.type
+  }
+
+  get selectedNodeIds(): readonly string[] {
+    return this.selection?.type === 'node' ? this.selection.ids : []
+  }
+
+  get selectedNodeId(): string | undefined {
+    return this.selection?.type === 'node' && this.selection.ids.length === 1
+      ? this.selection.ids[0]
+      : undefined
+  }
+
+  get selectedEdgeId(): string | undefined {
+    return this.selection?.type === 'edge' ? this.selection.id : undefined
+  }
+
+  isNodeSelected(nodeId: string): boolean {
+    return this.selection?.type === 'node' && this.selection.ids.includes(nodeId)
+  }
+
+  selectNodes(nodeIds: readonly string[], options: { focus?: boolean } = {}): void {
+    const uniqueIds = Array.from(new Set(nodeIds))
+      .filter((id) => this.graph.getNode(id) !== undefined)
+    if (uniqueIds.length === 0) {
+      this.setSelection(undefined)
+      return
+    }
+    this.setSelection({ type: 'node', ids: uniqueIds })
+    // Move focus when a single node is selected so :focus and .graph-node-selected
+    // share the same outline cleanly.
+    if (uniqueIds.length === 1 && options.focus !== false) {
+      this.canvas.getNodeElement(uniqueIds[0])?.focus()
+    }
+  }
+
+  selectNode(nodeId: string): void {
+    this.selectNodes([nodeId])
+  }
+
+  toggleNodeSelection(nodeId: string): void {
+    if (!this.graph.getNode(nodeId)) {
+      return
+    }
+
+    const current = this.selectedNodeIds
+    if (current.includes(nodeId)) {
+      const remaining = current.filter((id) => id !== nodeId)
+      const element = this.canvas.getNodeElement(nodeId)
+      if (element && typeof document !== 'undefined' && document.activeElement === element) {
+        element.blur()
+      }
+      this.selectNodes(remaining, { focus: false })
+      return
+    }
+
+    this.selectNodes([...current, nodeId], { focus: false })
+    this.canvas.getNodeElement(nodeId)?.focus()
+  }
+
+  selectAllNodes(): boolean {
+    const allIds = this.graph.nodes.map((node) => node.id)
+    if (allIds.length === 0) {
+      return false
+    }
+    this.selectNodes(allIds, { focus: false })
+    return true
+  }
+
+  selectEdge(edgeId: string): void {
+    this.setSelection({ type: 'edge', id: edgeId })
+  }
+
+  clearSelection(): void {
+    this.setSelection(undefined)
+  }
+
+  clear(): void {
+    if (this.connectMode) {
+      this.exitConnectMode()
+    }
+    this.setSelection(undefined)
+    this.onStatus('')
+  }
+
+  clearConnectSource(nodeId: string): void {
+    if (this.connectSourceId === nodeId) {
+      this.connectSourceId = undefined
+    }
+  }
+
+  toggleConnectMode(): void {
+    if (this.connectMode) {
+      this.exitConnectMode()
+      this.onStatus('Connect mode canceled.')
+      return
+    }
+    if (this.selection?.type !== 'node') {
+      this.onStatus(`Select a ${this.labels.item} first to start connecting.`)
+      return
+    }
+    const sourceId = this.selectedNodeId
+    if (!sourceId) {
+      this.onStatus(`Select a single ${this.labels.item} to connect.`)
+      return
+    }
+    this.connectMode = true
+    this.connectSourceId = sourceId
+    this.updateConnectModeStatus()
+  }
+
+  startConnectMode(sourceId: string): void {
+    this.connectMode = true
+    this.connectSourceId = sourceId
+    this.updateConnectModeStatus()
+  }
+
+  editSelection(): void {
+    if (this.selectedNodeId) {
+      this.canvas.getNodeElement(this.selectedNodeId)?.editLabel()
+    } else if (this.selection?.type === 'node') {
+      this.onStatus(`Select a single ${this.labels.item} to edit its label.`)
+    } else {
+      this.onStatus(`Select a ${this.labels.item} to edit its label.`)
+    }
+  }
+
+  deleteSelection(): void {
+    if (!this.selection) {
+      this.onStatus('Nothing selected to delete.')
+      return
+    }
+
+    if (this.selection.type === 'node') {
+      this.deleteNodes(this.selection.ids)
+    } else {
+      this.deleteEdge(this.selection.id)
+    }
+  }
+
+  deleteNodes(nodeIds: readonly string[]): void {
+    const nodes = Array.from(new Set(nodeIds))
+      .map((id) => this.graph.getNode(id))
+      .filter((node): node is GraphNode => node !== undefined)
+    if (nodes.length === 0) {
+      return
+    }
+
+    const { item, items, itemCapitalized } = this.labels
+    const label = nodes.length === 1 ? `Delete ${item}` : `Delete ${nodes.length} ${items}`
+    const message = nodes.length === 1
+      ? `${itemCapitalized} "${nodes[0].label}" restored.`
+      : `${nodes.length} ${items} restored.`
+    this.history.record(label, message, () => {
+      for (const node of nodes) {
+        if (this.graph.getNode(node.id)) {
+          this.graph.removeNode(node.id)
+        }
+      }
+    })
+    for (const node of nodes) {
+      this.clearConnectSource(node.id)
+    }
+    this.setSelection(undefined)
+    this.onStatus(nodes.length === 1
+      ? `${itemCapitalized} "${nodes[0].label}" deleted.`
+      : `${nodes.length} ${items} deleted.`)
+    this.render()
+  }
+
+  deleteNode(nodeId: string): void {
+    this.deleteNodes([nodeId])
+  }
+
+  deleteEdge(edgeId: string): void {
+    const edge = this.graph.edges.find((e) => e.id === edgeId)
+    if (!edge) {
+      return
+    }
+    this.history.record('Delete edge', 'Edge restored.', () => {
+      this.graph.removeEdge(edgeId)
+    })
+    this.setSelection(undefined)
+    this.onStatus('Edge deleted.')
+    this.render()
+  }
+
+  insertSelectedEdge(): void {
+    if (this.selection?.type !== 'edge') {
+      this.onStatus(`Select an edge to insert a ${this.labels.item}.`)
+      return
+    }
+    this.insertEdgeById(this.selection.id)
+  }
+
+  insertEdgeById(edgeId: string): void {
+    const edge = this.graph.edges.find((e) => e.id === edgeId)
+    if (!edge) {
+      return
+    }
+
+    const { item, itemCapitalized } = this.labels
+    const before = this.history.capture()
+    const node = this.graph.addNode()
+    this.graph.removeEdge(edgeId)
+    this.graph.addEdge(edge.sourceNodeId, node.id)
+    this.graph.addEdge(node.id, edge.targetNodeId)
+    this.history.commit(`Insert ${item} on edge`, `Inserted ${item} removed.`, before)
+
+    this.setSelection(undefined)
+    this.onStatus(`${itemCapitalized} inserted on edge.`, { transient: true })
+    this.canvas.render().then(() => {
+      if (!this.graph.getNode(node.id)) {
+        return
+      }
+      this.selectNode(node.id)
+      this.canvas.getNodeElement(node.id)?.editLabel()
+    }).catch(console.error)
+  }
+
+  handleCanvasClick(
+    event: MouseEvent,
+    node?: HTMLElementTagNameMap['graph-node'],
+    edge?: SVGPathElement,
+  ): void {
+    if (isInteractivePath(event.composedPath())) {
+      return
+    }
+
+    if (this.connectMode) {
+      this.handleConnectModeClick(event, node, edge)
+      return
+    }
+
+    if (node) {
+      if (event.shiftKey) {
+        this.toggleNodeSelection(node.id)
+      } else {
+        this.selectNode(node.id)
+      }
+    } else if (edge?.dataset.edgeId) {
+      this.selectEdge(edge.dataset.edgeId)
+    } else if (!event.shiftKey) {
+      this.setSelection(undefined)
+    }
+  }
+
+  private handleConnectModeClick(
+    event: MouseEvent,
+    node?: HTMLElementTagNameMap['graph-node'],
+    edge?: SVGPathElement,
+  ): void {
+    if (node) {
+      this.handleConnectNode(node)
+      return
+    }
+
+    if (edge) {
+      this.onStatus(`Tap a ${this.labels.item} or an empty area to connect.`)
+      return
+    }
+
+    if (!this.connectSourceId) {
+      return
+    }
+
+    const point = this.canvas.canvasPointFromClient(event.clientX, event.clientY)
+    if (!point) {
+      return
+    }
+
+    const sourceId = this.connectSourceId
+    this.connectSourceId = undefined
+    this.onStatus(`Creating connected ${this.labels.item}...`)
+    // GraphCanvas records this as a single history entry (node + edge).
+    this.canvas.addConnectedNode(sourceId, nodePositionFromCenter(point)).then((created) => {
+      this.exitConnectMode()
+      this.selectNode(created.id)
+      this.onStatus('Connected.')
+    }).catch((error: unknown) => {
+      console.error(error)
+      this.onStatus(`Could not create the connected ${this.labels.item}.`)
+    })
+  }
+
+  private handleConnectNode(node: HTMLElementTagNameMap['graph-node']): void {
+    if (!this.connectSourceId) {
+      this.connectSourceId = node.id
+      this.selectNode(node.id)
+      this.onStatus(`Source selected. Tap a target ${this.labels.item} or empty area.`)
+      return
+    }
+
+    const before = this.history.capture()
+    const result = connectNodes(this.graph, this.connectSourceId, node.id)
+    if (!result.ok) {
+      this.onStatus(result.message)
+      return
+    }
+
+    this.history.commit('Connect nodes', 'Edge removed.', before)
+    this.connectSourceId = undefined
+    this.exitConnectMode()
+    this.selectNode(node.id)
+    this.onStatus('Connected.')
+    this.render()
+  }
+
+  private exitConnectMode(): void {
+    this.connectMode = false
+    this.connectSourceId = undefined
+    this.updateConnectModeStatus()
+  }
+
+  private setSelection(selection: GraphSelection | undefined): void {
+    this.selection = selection
+    const selectedIds = new Set(selection?.type === 'node' ? selection.ids : [])
+    this.container.querySelectorAll<HTMLElementTagNameMap['graph-node']>('graph-node')
+      .forEach((node) => node.classList.toggle('graph-node-selected', selectedIds.has(node.id)))
+    this.container.querySelectorAll<SVGPathElement>('.graph-edges path[data-edge-id]')
+      .forEach((edge) => edge.classList.toggle(
+        'graph-edge-selected',
+        selection?.type === 'edge' && selection.id === edge.dataset.edgeId,
+      ))
+    const singleNodeId = selectedIds.size === 1 && selection?.type === 'node'
+      ? selection.ids[0]
+      : undefined
+    const { item, items, itemCapitalized } = this.labels
+    this.buttons.connect.disabled = false
+    this.buttons.connect.title = singleNodeId ? 'Connect (C)' : `Select a ${item}, then connect (C)`
+    this.buttons.edit.disabled = selectedIds.size !== 1
+    this.buttons.delete.disabled = selectedIds.size === 0 && selection?.type !== 'edge'
+    const deleteLabel = selection?.type === 'edge'
+      ? 'Delete edge'
+      : selectedIds.size > 1
+        ? `Delete ${selectedIds.size} ${items}`
+        : `Delete selected ${item} (Delete)`
+    this.buttons.delete.title = deleteLabel
+    this.buttons.delete.setAttribute('aria-label', deleteLabel)
+    this.buttons.insert.disabled = selection?.type !== 'edge'
+    if (selection?.type === 'node') {
+      if (selection.ids.length === 1) {
+        const node = this.graph.nodes.find((n) => n.id === selection.ids[0])
+        this.onSelectionStatus(node ? `Selected: ${node.label}` : `${itemCapitalized} selected`)
+      } else {
+        this.onSelectionStatus(`Selected: ${selection.ids.length} ${items}`)
+      }
+    } else if (selection?.type === 'edge') {
+      this.onSelectionStatus('Edge selected')
+    } else {
+      this.onSelectionStatus('')
+    }
+    this.onSelectionChange(selection)
+  }
+
+  private updateConnectModeStatus(): void {
+    this.buttons.connect.setAttribute('aria-pressed', String(this.connectMode))
+    this.buttons.connect.classList.toggle('btn-primary', this.connectMode)
+    this.buttons.connect.classList.toggle('btn-outline-primary', !this.connectMode)
+    // Expose connect mode on the container so touch layouts can reveal the
+    // (otherwise non-interactive) endpoints only while connecting.
+    this.container.classList.toggle('graph-connect-mode', this.connectMode)
+    this.onStatus(this.connectMode
+      ? this.connectSourceId
+        ? `Tap a target ${this.labels.item} or empty area.`
+        : `Tap a source ${this.labels.item} to begin connecting.`
+      : '')
+  }
+
+  private render(): void {
+    this.canvas.render().catch(console.error)
+  }
+}

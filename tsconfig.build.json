@@ -5,7 +5,9 @@
     "emitDeclarationOnly": true,
     "declaration": true,
     "outDir": "./dist",
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "paths": {}
   },
-  "include": ["src/index.ts", "src/lib"]
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
 }

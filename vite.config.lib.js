@@ -1,16 +1,17 @@
 import { resolve } from 'path'
+
 export default {
   build: {
     lib: {
       entry: resolve(import.meta.dirname, 'src/index.ts'),
-      name: 'JsplumbElkjsGraph',
+      name: 'ElkGraph',
       fileName: 'index',
-      formats: ['es']
+      formats: ['es'],
     },
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
-      external: ['elkjs']
-    }
-  }
+      external: (id) => id === 'elkjs' || id.startsWith('elkjs/'),
+    },
+  },
 }
