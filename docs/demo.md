@@ -8,12 +8,16 @@ Tasks and dependencies support multi-level undo/redo (including task completion 
 
 You can export the task graph as a versioned JSON file (`task-graph.json`) from the toolbar or the JSON dialog (`G`), and import a graph from a `.json` file (toolbar, empty state, JSON dialog, or by dropping a file onto the canvas) or by pasting JSON directly into the dialog. Imported graphs preserve task completion flags and node positions, validate against cycles and invalid references, and can be undone with `Ctrl/Cmd+Z`.
 
+You can also view the network as a topologically ordered GitHub-Flavored Markdown checklist from the toolbar Markdown button or by pressing `M`. The Markdown dialog lets you switch between raw Markdown source and a rendered checklist preview with each task's completion status and dependencies, copy the Markdown to the clipboard, or download it as `task-graph.md`.
+
 ## How the demo plugs into `elkgraph`
 
-- [`demo/index.html`](../demo/index.html) & [`demo/main.ts`](../demo/main.ts) – mounts `GraphEditor` with `storageKey`, `exportFilename`, and task-oriented `template.labels`.
+- [`demo/index.html`](../demo/index.html) & [`demo/main.ts`](../demo/main.ts) – mounts `GraphEditor` with `storageKey`, `exportFilename`, and task-oriented `template.labels`, and wires `TaskMarkdownModal` to `onGraphChange`.
 - [`demo/task-graph.ts`](../demo/task-graph.ts) – defines `TaskGraph` (`Graph<TaskNode>`) using `defaultNodeLabel` and `normalizeNode`, plus `isNodeCompleted()` and `isTaskReady()`.
 - [`demo/task-mode.ts`](../demo/task-mode.ts) – exports `createTaskModeOptions()`, plugging checkboxes and readiness state into `GraphEditor`'s `<slot name="start">`, `decorateNode`, `nodeRole`, `getNodeAriaLabel`, `getNodeDetails`, and `transformPastedNode` hooks.
-- [`demo/demo.scss`](../demo/demo.scss) – styles task completion/blocking, the GitHub ribbon, and demo page dark-mode background.
+- [`demo/task-markdown.ts`](../demo/task-markdown.ts) – sorts tasks topologically (`sortTasksTopologically`) and formats them into a GitHub-Flavored Markdown checklist (`formatTaskGraphMarkdown`).
+- [`demo/task-markdown-modal.ts`](../demo/task-markdown-modal.ts) – implements `TaskMarkdownModal`, adding the toolbar button, `M` shortcut, raw Markdown / rendered preview toggle, copy, and `.md` download.
+- [`demo/demo.scss`](../demo/demo.scss) – styles task completion/blocking, the Markdown modal, the GitHub ribbon, and demo page dark-mode background.
 - [`demo/fixtures/sample-graph.ts`](../demo/fixtures/sample-graph.ts) – initial sample `TaskGraph` used when `localStorage` is empty.
 
 Run the demo app:
