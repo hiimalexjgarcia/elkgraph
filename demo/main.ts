@@ -5,6 +5,7 @@ import './demo.scss'
 import { GraphEditor, loadStoredGraph } from 'elkgraph'
 import { sampleGraph } from './fixtures/sample-graph'
 import { TaskGraph } from './task-graph'
+import { TaskMarkdownModal } from './task-markdown-modal'
 import { createTaskModeOptions } from './task-mode'
 
 const STORAGE_KEY = 'task-graph-state'
@@ -20,11 +21,14 @@ if (!root) {
   throw new Error('Graph editor root element not found')
 }
 
+let markdownModal: TaskMarkdownModal | undefined
+
 // The task layer is a demo concern: it plugs checkboxes and dependency gating
 // into the library's node decoration, label, and details-card hooks.
 const editor = new GraphEditor(root, graph, {
   storageKey: STORAGE_KEY,
   exportFilename: 'task-graph.json',
+  onGraphChange: () => markdownModal?.refresh(),
   template: {
     labels: {
       item: 'task',
@@ -35,3 +39,11 @@ const editor = new GraphEditor(root, graph, {
   ...createTaskModeOptions(),
 })
 editor.mount()
+
+markdownModal = new TaskMarkdownModal({
+  root,
+  graph,
+  title: 'Task graph',
+  filename: 'task-graph.md',
+})
+markdownModal.mount()
