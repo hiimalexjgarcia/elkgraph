@@ -4,7 +4,10 @@ import { GraphHistory } from '../graph/graph-history'
 import type { GraphCanvas } from '../canvas/graph-canvas'
 import { GraphSelectionController, type GraphSelectionButtons } from './selection-controller'
 
-function createHarness(graph: Graph, options: { itemLabel?: string } = {}) {
+function createHarness(
+  graph: Graph,
+  options: { itemLabel?: string; coarsePointer?: boolean; onBeforeEnterConnectMode?: () => void } = {},
+) {
   const container = {
     querySelectorAll: () => [],
     classList: { toggle: () => false },
@@ -33,6 +36,8 @@ function createHarness(graph: Graph, options: { itemLabel?: string } = {}) {
     buttons,
     history,
     itemLabel: options.itemLabel,
+    coarsePointer: options.coarsePointer,
+    onBeforeEnterConnectMode: options.onBeforeEnterConnectMode,
     onStatus,
   })
 
@@ -70,7 +75,7 @@ describe('GraphSelectionController', () => {
     expect(onStatus).toHaveBeenLastCalledWith('Select a single node to edit its label.')
 
     controller.toggleConnectMode()
-    expect(onStatus).toHaveBeenLastCalledWith('Select a single node to connect.')
+    expect(onStatus).toHaveBeenLastCalledWith('Select a single node to connect.', { transient: true })
 
     expect(controller.selectAllNodes()).toBe(true)
     expect(controller.selectedNodeIds).toHaveLength(3)
@@ -129,5 +134,42 @@ describe('GraphSelectionController', () => {
 
     history.undo()
     expect(graph.edges.map((e) => e.id)).toEqual(['ab'])
+  })
+
+  it('tracks connect mode lifecycle, pointer-specific hints, and empty-graph connect button disabling', () => {
+    const graph = new Graph([{ id: 'a', label: 'A' }], [])
+    const onBeforeEnterConnectMode = vi.fn()
+    const desktop = createHarness(graph, {
+      itemLabel: 'task',
+      coarsePointer: false,
+      onBeforeEnterConnectMode,
+    })
+
+    desktop.controller.selectNode('a')
+    expect(desktop.buttons.connect.disabled).toBe(false)
+
+    desktop.controller.toggleConnectMode()
+    expect(onBeforeEnterConnectMode).toHaveBeenCalledTimes(1)
+    expect(desktop.controller.isConnectMode).toBe(true)
+    expect(desktop.onStatus).toHaveBeenLastCalledWith(
+      'Click a target task or empty area. Press Esc to cancel.',
+    )
+
+    expect(desktop.controller.cancelConnectMode()).toBe(true)
+    expect(desktop.controller.isConnectMode).toBe(false)
+    expect(desktop.onStatus).toHaveBeenLastCalledWith('Connect mode canceled.', { transient: true })
+    expect(desktop.controller.cancelConnectMode()).toBe(false)
+
+    desktop.controller.deleteSelection()
+    expect(graph.nodes).toHaveLength(0)
+    expect(desktop.buttons.connect.disabled).toBe(true)
+
+    const touch = createHarness(new Graph([{ id: 'x', label: 'X' }], []), {
+      itemLabel: 'task',
+      coarsePointer: true,
+    })
+    touch.controller.selectNode('x')
+    touch.controller.toggleConnectMode()
+    expect(touch.onStatus).toHaveBeenLastCalledWith('Tap a target task or empty area.')
   })
 })

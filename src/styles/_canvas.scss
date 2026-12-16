@@ -74,41 +74,51 @@ graph-node:focus {
     outline-offset: 2px;
 }
 
-.graph-edges path:focus-visible {
-    outline: 2px solid #0d6efd;
-    outline-offset: 4px;
-    stroke: #0d6efd;
-    stroke-width: 4px;
-}
-
-/* Connection handle: a plain CSS dot centred on each node. Hidden until the
-   node is hovered/focused (or a connection is being dragged) so it does not
-   clutter the label, but always present as a grab target for the pointer. */
+/* Connection handle: anchored at the outgoing border edge so it never
+   obscures the label text. Hidden until the node is hovered/focused (or a
+   connection is being dragged), always present as a grab target. */
 .graph-endpoint {
     position: absolute;
-    top: 50%;
+    top: 100%;
     left: 50%;
     z-index: 2;
     width: 14px;
     height: 14px;
     transform: translate(-50%, -50%);
+    border: 2px solid #fff;
     border-radius: 50%;
     background: #0d6efd;
     box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.25);
     opacity: 0;
-    transition: opacity 150ms ease;
+    transition: opacity 150ms ease, transform 150ms ease;
     cursor: crosshair;
     pointer-events: auto;
+}
+
+.graph-canvas[data-layout-direction="RIGHT"] .graph-endpoint {
+    top: 50%;
+    left: 100%;
+}
+
+.graph-canvas[data-layout-direction="UP"] .graph-endpoint {
+    top: 0;
+    left: 50%;
+}
+
+.graph-canvas[data-layout-direction="LEFT"] .graph-endpoint {
+    top: 50%;
+    left: 0;
 }
 
 graph-node:hover .graph-endpoint,
 graph-node:focus-within .graph-endpoint,
 graph-node.graph-node-connecting .graph-endpoint {
-    opacity: 0.6;
+    opacity: 0.85;
 }
 
 .graph-endpoint:hover {
     opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -141,7 +151,7 @@ graph-node.graph-node-connecting .graph-endpoint {
     top: 0;
     left: 0;
     overflow: visible;
-    path {
+    path.graph-edge-line {
         fill: none;
         stroke: #333;
         stroke-width: 2px;
@@ -149,23 +159,21 @@ graph-node.graph-node-connecting .graph-endpoint {
         cursor: pointer;
     }
 
-    path:focus {
-        stroke-width: 4px;
-    }
-
-    path.graph-edge-selected {
+    path.graph-edge-line.graph-edge-selected,
+    path.graph-edge-line.graph-edge-focused {
         stroke: #0d6efd;
         stroke-width: 4px;
     }
 
     /* Redundant (transitive) edges: dashed amber so they read as
        "removable" without hiding the connection. */
-    path.graph-edge-redundant {
+    path.graph-edge-line.graph-edge-redundant {
         stroke: #fd7e14;
         stroke-dasharray: 6 4;
     }
 
-    path.graph-edge-redundant.graph-edge-selected {
+    path.graph-edge-line.graph-edge-redundant.graph-edge-selected,
+    path.graph-edge-line.graph-edge-redundant.graph-edge-focused {
         stroke: #0d6efd;
     }
 
@@ -175,12 +183,20 @@ graph-node.graph-node-connecting .graph-endpoint {
     }
 }
 
-/* Wide, invisible tap target rendered behind each visible edge line. */
-.graph-edges path.graph-edge-hit {
+/* Wide, invisible tap/focus target rendered behind each visible edge line. */
+.graph-edges path.graph-edge-hit,
+.graph-edges path.graph-edge-hit.graph-edge-selected {
+    fill: transparent;
     stroke: transparent;
     stroke-width: 20px;
-    pointer-events: stroke;
+    pointer-events: all;
     cursor: pointer;
+}
+
+.graph-edges path.graph-edge-hit:focus-visible {
+    outline: none;
+    fill: transparent;
+    stroke: rgba(13, 110, 253, 0.25);
 }
 
 graph-node.graph-node-selected {
@@ -275,7 +291,7 @@ graph-node,
         opacity: 0.5;
     }
 
-    .graph-edges path {
+    .graph-edges path.graph-edge-line {
         stroke-width: 4px;
     }
 }

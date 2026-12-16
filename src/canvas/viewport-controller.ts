@@ -1,5 +1,5 @@
 import type { GraphPosition, Point } from '../graph/graph'
-import { isGraphElementAtPoint } from '../dom/interaction'
+import { isGraphElementAtPoint, isInteractivePath, isViewportOverlayPath } from '../dom/interaction'
 
 export function viewportPointToCanvasPoint(
   point: GraphPosition,
@@ -59,6 +59,9 @@ export class GraphViewportController {
   private suppressClickTimer?: number
   private pinchStart?: PinchStart
   private resizeObserver?: ResizeObserver
+  private hasManualViewChange = false
+  private lastViewportWidth = 0
+  private lastViewportHeight = 0
   private mounted = false
   private disposed = false
 
@@ -83,13 +86,13 @@ export class GraphViewportController {
       this.zoomAt(this.zoom * (event.deltaY < 0 ? wheelZoomFactor : 1 / wheelZoomFactor), event.clientX, event.clientY)
     }
   }
-  private readonly resizeListener = (): void => this.updateSurfaceSize()
+  private readonly resizeListener = (): void => this.handleViewportResize()
 
   constructor(
     private readonly viewport: HTMLDivElement,
     private readonly surface: HTMLDivElement,
     private readonly canvas: HTMLDivElement,
-    private readonly onZoomChange: (zoom: number) => void,
+    private readonly onZoomChange: (zoom: number, options?: { silent?: boolean }) => void,
   ) {}
 
   mount(): void {
@@ -100,6 +103,8 @@ export class GraphViewportController {
       return
     }
     this.mounted = true
+    this.lastViewportWidth = this.viewport.clientWidth
+    this.lastViewportHeight = this.viewport.clientHeight
     this.viewport.addEventListener('pointerdown', this.pointerDownListener)
     this.viewport.addEventListener('pointermove', this.pointerMoveListener)
     this.viewport.addEventListener('pointerup', this.pointerEndListener)
@@ -195,7 +200,7 @@ export class GraphViewportController {
     this.zoomAt(this.zoom / buttonZoomFactor, center.x, center.y)
   }
 
-  fitToScreen(): void {
+  fitToScreen(options: { silent?: boolean } = {}): void {
     const boundsWidth = this.contentWidth - this.contentOrigin.x
     const boundsHeight = this.contentHeight - this.contentOrigin.y
     if (boundsWidth <= 0 || boundsHeight <= 0) {
@@ -215,7 +220,8 @@ export class GraphViewportController {
       x: this.viewport.clientWidth / 2 - centerX * this.zoom,
       y: this.viewport.clientHeight / 2 - centerY * this.zoom,
     }
-    this.updateView()
+    this.hasManualViewChange = false
+    this.updateView(options)
   }
 
   private handlePointerDown(event: PointerEvent): void {
@@ -223,6 +229,10 @@ export class GraphViewportController {
       return
     }
     if (event.shiftKey && event.pointerType !== 'touch') {
+      return
+    }
+    const path = event.composedPath()
+    if (isInteractivePath(path) || isViewportOverlayPath(path)) {
       return
     }
 
@@ -261,6 +271,7 @@ export class GraphViewportController {
       ) > panMoveThresholdPx
       if (moved) {
         this.panMoved = true
+        this.hasManualViewChange = true
         if (!this.viewport.hasPointerCapture(event.pointerId)) {
           this.viewport.setPointerCapture(event.pointerId)
         }
@@ -332,15 +343,39 @@ export class GraphViewportController {
     centerY: number,
     contentPoint: GraphPosition,
   ): void {
+    this.hasManualViewChange = true
     this.zoom = Math.max(minimumZoom, Math.min(maximumZoom, zoom))
     this.pan = getPanForZoomAnchor({ x: centerX, y: centerY }, contentPoint, this.zoom)
     this.updateView()
   }
 
-  private updateView(): void {
+  private updateView(options: { silent?: boolean } = {}): void {
     this.updateSurfaceSize()
     this.updateTransform()
-    this.onZoomChange(this.zoom)
+    this.onZoomChange(this.zoom, options)
+  }
+
+  private handleViewportResize(): void {
+    const width = this.viewport.clientWidth
+    const height = this.viewport.clientHeight
+    if (width > 0 && height > 0 && (width !== this.lastViewportWidth || height !== this.lastViewportHeight)) {
+      const prevWidth = this.lastViewportWidth
+      const prevHeight = this.lastViewportHeight
+      this.lastViewportWidth = width
+      this.lastViewportHeight = height
+      if (!this.hasManualViewChange && this.contentWidth > 0) {
+        this.fitToScreen({ silent: true })
+        return
+      }
+      if (prevWidth > 0 && prevHeight > 0) {
+        this.pan = {
+          x: this.pan.x + (width - prevWidth) / 2,
+          y: this.pan.y + (height - prevHeight) / 2,
+        }
+        this.updateTransform()
+      }
+    }
+    this.updateSurfaceSize()
   }
 
   private updateTransform(): void {

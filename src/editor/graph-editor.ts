@@ -2,10 +2,10 @@ import type { Graph, GraphNode, GraphPosition } from '../graph/graph'
 import { GraphHistory, type GraphSnapshot } from '../graph/graph-history'
 import type { GraphImportResult } from '../graph/graph-serialization'
 import { nodePositionFromCenter, unclampedNodePositionFromCenter } from '../graph/node-geometry'
-import type { LayoutAlgorithm, LayoutDirection } from '../layout/elk-layout'
+import { algorithmSupportsDirection, type LayoutAlgorithm, type LayoutDirection } from '../layout/elk-layout'
 import { GraphCanvas, type NodeDecorator } from '../canvas/graph-canvas'
 import type { NodeDetailsContent } from '../canvas/node-details-popover'
-import { edgeFromPath, isInteractivePath, nodeFromPath, nodeFromPathOrPoint } from '../dom/interaction'
+import { edgeFromPath, isInteractivePath, isViewportOverlayPath, nodeFromPath, nodeFromPathOrPoint } from '../dom/interaction'
 import {
   readStoredLayoutAlgorithm,
   readStoredLayoutDirection,
@@ -178,7 +178,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       graph,
       this.elements.viewport,
       this.elements.surface,
-      (message) => this.setStatus(message),
+      (message, statusOptions) => this.setStatus(message, statusOptions),
       (nodeId) => this.selection.selectNode(nodeId),
       {
         layoutDirection: this.elements.layoutDirectionSelect.value as LayoutDirection,
@@ -187,8 +187,10 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         decorateNode: options.decorateNode,
         getNodeAriaLabel: options.getNodeAriaLabel,
         nodeRole: options.nodeRole,
+        itemLabel: this.labels.item,
         getNodeDetails: options.getNodeDetails,
         enableNodeDetailsPopover: options.enableNodeDetailsPopover,
+        onZoomChange: (zoom) => this.syncZoomLevel(zoom),
       },
     )
 
@@ -198,6 +200,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       canvas: this.canvas,
       history: this.history,
       labels: this.labels,
+      coarsePointer: this.coarsePointer,
+      onBeforeEnterConnectMode: () => {
+        if (this.pendingAddNode) {
+          this.pendingAddNode = false
+          this.syncAddNodeButton()
+        }
+      },
       buttons: {
         connect: this.elements.connectModeButton,
         edit: this.elements.editSelectedButton,
@@ -291,6 +300,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
 
     this.unsubscribeHistory = this.history.subscribe(() => {
       this.syncHistoryButtons()
+      this.syncEmptyGraphControls()
       this.syncSelectionBar()
       if (this.storageKey) {
         saveStoredGraph(this.storageKey, this.graph, this.storage)
@@ -362,6 +372,8 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       // new node, so a nominal position is enough.
       this.placeNode({ x: 0, y: 0 })
     }, { signal })
+    this.elements.emptyUndoButton?.addEventListener('click', () => this.undo(), { signal })
+    container.addEventListener('graph-rendered', () => this.syncEmptyGraphControls(), { signal })
     this.elements.connectModeButton.addEventListener('click', () => {
       this.selection.toggleConnectMode()
     }, { signal })
@@ -439,6 +451,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.syncAddNodeButton()
     this.syncLayoutIcons()
     this.syncHistoryButtons()
+    this.syncEmptyGraphControls()
     this.syncClipboardStatus()
     this.syncSelectionBar()
   }
@@ -551,11 +564,15 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     const canUndo = this.history.canUndo
     const canRedo = this.history.canRedo
     const statusRow = this.elements.actionStatus.closest('.graph-status-row')
-    const history = statusRow?.querySelector<HTMLElement>('[data-graph-role="history"], #graph-history')
-    if (history) {
+    const history = this.root.querySelector<HTMLElement>('[data-graph-role="history"], #graph-history')
+    const historyInStatusRow = Boolean(statusRow && history && statusRow.contains(history))
+    if (history && historyInStatusRow) {
       history.hidden = !canUndo && !canRedo
     }
-    statusRow?.classList.toggle('graph-status-row--has-undo', canUndo || canRedo)
+    statusRow?.classList.toggle('graph-status-row--has-undo', historyInStatusRow && (canUndo || canRedo))
+    if (this.elements.emptyUndoButton) {
+      this.elements.emptyUndoButton.hidden = !canUndo
+    }
 
     if (this.elements.undoButton) {
       this.elements.undoButton.disabled = !canUndo
@@ -582,6 +599,42 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     const algorithm = this.elements.layoutAlgorithmSelect.value as LayoutAlgorithm
     setIconClass(this.elements.layoutDirectionIcon, layoutDirectionIcons[direction] ?? 'bi-arrows-move')
     setIconClass(this.elements.layoutAlgorithmIcon, layoutAlgorithmIcons[algorithm] ?? 'bi-diagram-3')
+
+    const supportsDirection = algorithmSupportsDirection(algorithm)
+    this.elements.layoutDirectionSelect.disabled = !supportsDirection
+    const directionLabel = this.elements.layoutDirectionSelect.closest('label')
+    directionLabel?.classList.toggle('graph-toolbar__control--disabled', !supportsDirection)
+    if (directionLabel) {
+      directionLabel.title = supportsDirection
+        ? 'Layout direction'
+        : 'Direction only applies to Layered and Tree layouts'
+    }
+  }
+
+  private syncEmptyGraphControls(): void {
+    const empty = this.graph.nodes.length === 0
+    if (empty) {
+      this.selection.cancelConnectMode({ silent: true })
+    }
+    this.elements.connectModeButton.disabled = empty
+    this.elements.connectModeButton.title = empty
+      ? `Add a ${this.labels.item} first to connect`
+      : this.selection.selectedNodeId ? 'Connect (C)' : `Select a ${this.labels.item}, then connect (C)`
+    if (this.elements.exportGraphButton) {
+      this.elements.exportGraphButton.disabled = empty
+    }
+    this.elements.zoomInButton.disabled = empty
+    this.elements.zoomOutButton.disabled = empty
+    this.elements.fitGraphButton.disabled = empty
+  }
+
+  private syncZoomLevel(zoom: number): void {
+    const percent = `${Math.round(zoom * 100)}%`
+    if (this.elements.zoomLevel) {
+      this.elements.zoomLevel.textContent = percent
+    }
+    this.elements.fitGraphButton.title = `Fit graph (${percent}, F)`
+    this.elements.fitGraphButton.setAttribute('aria-label', `Fit graph (${percent})`)
   }
 
   private toggleAddNodePlacement(): void {
@@ -591,6 +644,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       return
     }
     this.pendingAddNode = !this.pendingAddNode
+    if (this.pendingAddNode) {
+      this.selection.cancelConnectMode({ silent: true })
+    }
     this.syncAddNodeButton()
     if (this.pendingAddNode) {
       const placingMessage = this.coarsePointer
@@ -638,7 +694,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   }
 
   private showContextMenu(event: MouseEvent): void {
-    if (this.longPress.didHandleLongPress) {
+    if (this.longPress.didHandleLongPress || isViewportOverlayPath(event.composedPath())) {
       event.preventDefault()
       return
     }
@@ -768,6 +824,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
 
   private handleCanvasClick(event: MouseEvent): void {
     const path = event.composedPath()
+    if (isInteractivePath(path) || isViewportOverlayPath(path)) {
+      return
+    }
     const node = nodeFromPathOrPoint(path, this.elements.container, event.clientX, event.clientY)
     const edge = edgeFromPath(path)
 
@@ -832,7 +891,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.setStatus(status, { transient: true })
   }
 
-  private setStatus(message: string, options: { transient?: boolean } = {}): void {
+  setStatus(message: string, options: { transient?: boolean } = {}): void {
     this.elements.actionStatus.textContent = message
     window.clearTimeout(this.statusTimer)
     this.statusTimer = undefined

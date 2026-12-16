@@ -51,10 +51,10 @@ export class GraphShortcutsController {
     if (shortcutsPanel) {
       const stored = readStoredShortcutsVisible()
       const isSmall = window.matchMedia('(max-width: 767px)').matches
-      // Touch-first devices should start with the panel closed even when wide
-      // (tablets) or when a desktop-sized window persisted it open.
+      // Touch-first devices and fresh desktop sessions start with the panel
+      // closed; users can open it anytime with ? or the toolbar button.
       const isTouchFirst = window.matchMedia('(hover: none), (pointer: coarse)').matches
-      const visible = stored === undefined ? !isSmall && !isTouchFirst : stored && !isTouchFirst
+      const visible = stored === true && !isSmall && !isTouchFirst
       this.setPanelVisible(visible)
     }
   }
@@ -72,6 +72,7 @@ export class GraphShortcutsController {
       return
     }
     panel.hidden = !visible
+    this.options.toggleShortcutsButton?.classList.toggle('active', visible)
     this.options.toggleShortcutsButton?.setAttribute('aria-expanded', String(visible))
     writeStoredShortcutsVisible(visible)
   }
@@ -226,6 +227,13 @@ export class GraphShortcutsController {
         break
       case 'Escape':
         if (this.options.onCancelPendingAddNode()) {
+          break
+        }
+        if (this.options.selection.cancelConnectMode()) {
+          break
+        }
+        if (this.options.shortcutsPanel && !this.options.shortcutsPanel.hidden) {
+          this.setPanelVisible(false)
           break
         }
         this.options.selection.clear()

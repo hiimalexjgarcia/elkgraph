@@ -1,4 +1,4 @@
-import { isInteractivePath } from '../dom/interaction'
+import { isInteractivePath, isViewportOverlayPath } from '../dom/interaction'
 
 interface LongPressCallbacks {
   /** Fired after the press is held without moving. */
@@ -44,12 +44,15 @@ export class LongPressDetector {
     }
     this.handled = false
     this.moved = false
+    this.path = event.composedPath()
+    if (isInteractivePath(this.path) || isViewportOverlayPath(this.path)) {
+      return
+    }
     this.pointerId = event.pointerId
     this.start = { x: event.clientX, y: event.clientY }
-    this.path = event.composedPath()
     this.timer = window.setTimeout(() => {
       this.timer = undefined
-      if (!this.start || isInteractivePath(this.path)) {
+      if (!this.start || isInteractivePath(this.path) || isViewportOverlayPath(this.path)) {
         return
       }
       this.handled = true

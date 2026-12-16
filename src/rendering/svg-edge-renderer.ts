@@ -1,3 +1,4 @@
+import type { Point } from '../graph/graph'
 import type { EdgeRoute } from '../layout/elk-layout'
 import { buildSectionPath, computeEdgeCrossings } from './edge-intersections'
 
@@ -42,8 +43,65 @@ export function renderEdgeRoutes(
   svg.appendChild(createLayer(hitLayerClass))
   svg.appendChild(createLayer(lineLayerClass))
 
+  svg.addEventListener('focusin', (event) => {
+    const target = event.target
+    if (!(target instanceof SVGPathElement) || !target.classList.contains(hitPathClass)) {
+      return
+    }
+    const edgeId = target.dataset.edgeId
+    if (!edgeId) {
+      return
+    }
+    toggleEdgeFocusClass(svg, edgeId, true)
+  })
+  svg.addEventListener('focusout', (event) => {
+    const target = event.target
+    if (!(target instanceof SVGPathElement) || !target.classList.contains(hitPathClass)) {
+      return
+    }
+    const edgeId = target.dataset.edgeId
+    if (!edgeId) {
+      return
+    }
+    toggleEdgeFocusClass(svg, edgeId, false)
+  })
+
   updateEdgeRoutes(svg, routes, width, height, getEdgeLabel)
   return svg
+}
+
+function toggleEdgeFocusClass(svg: SVGSVGElement, edgeId: string, focused: boolean): void {
+  svg.querySelectorAll<SVGPathElement>(`path.${linePathClass}[data-edge-id]`).forEach((line) => {
+    if (line.dataset.edgeId === edgeId) {
+      line.classList.toggle('graph-edge-focused', focused)
+    }
+  })
+}
+
+function buildHitPath(points: Point[], fallbackPath: string, hasCrossings: boolean): string {
+  if (hasCrossings || points.length < 2) {
+    return fallbackPath
+  }
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const point of points) {
+    if (point.x < minX) minX = point.x
+    if (point.x > maxX) maxX = point.x
+    if (point.y < minY) minY = point.y
+    if (point.y > maxY) maxY = point.y
+  }
+  const halfWidth = 8
+  if (maxX - minX < 1e-3) {
+    const x = (minX + maxX) / 2
+    return `M ${x - halfWidth} ${minY} L ${x + halfWidth} ${minY} L ${x + halfWidth} ${maxY} L ${x - halfWidth} ${maxY} Z`
+  }
+  if (maxY - minY < 1e-3) {
+    const y = (minY + maxY) / 2
+    return `M ${minX} ${y - halfWidth} L ${maxX} ${y - halfWidth} L ${maxX} ${y + halfWidth} L ${minX} ${y + halfWidth} Z`
+  }
+  return fallbackPath
 }
 
 export function updateEdgeRoutes(
@@ -75,16 +133,21 @@ export function updateEdgeRoutes(
       updatedKeys.add(key)
       const sectionCrossings = edgeCrossings.filter((crossing) => crossing.sectionIndex === index)
       const d = buildSectionPath(points, sectionCrossings)
+      const hitD = buildHitPath(points, d, sectionCrossings.length > 0)
+      const edgeLabel = getEdgeLabel ? getEdgeLabel(id) : `Connection ${id}`
 
       const hit = ensurePath(existingHits, hitLayer, key, id, index, hitPathClass)
-      hit.setAttribute('aria-hidden', 'true')
-      hit.setAttribute('d', d)
+      hit.removeAttribute('aria-hidden')
+      hit.setAttribute('role', 'button')
+      hit.setAttribute('tabindex', '0')
+      hit.setAttribute('aria-label', `${edgeLabel}; activate for options`)
+      hit.setAttribute('d', hitD)
 
       const line = ensurePath(existingLines, lineLayer, key, id, index, linePathClass)
-      line.setAttribute('role', 'button')
-      line.setAttribute('tabindex', '0')
-      const edgeLabel = getEdgeLabel ? getEdgeLabel(id) : `Connection ${id}`
-      line.setAttribute('aria-label', `${edgeLabel}; activate for options`)
+      line.setAttribute('aria-hidden', 'true')
+      line.removeAttribute('role')
+      line.removeAttribute('tabindex')
+      line.removeAttribute('aria-label')
       line.setAttribute('d', d)
       if (index === sections.length - 1) {
         line.setAttribute('marker-end', `url(#${edgeArrowId})`)

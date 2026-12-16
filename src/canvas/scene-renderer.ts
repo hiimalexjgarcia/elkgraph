@@ -5,6 +5,7 @@ import { GraphInteractionController } from './interaction-controller'
 
 export interface GraphSceneRendererOptions<TNode extends GraphNode = GraphNode> {
   nodeRole?: string
+  itemLabel?: string
   getNodeAriaLabel?: (node: TNode, graph: Graph<TNode>) => string
 }
 
@@ -26,6 +27,7 @@ export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
   readonly nodeElements = new Map<string, HTMLElementTagNameMap['graph-node']>()
   private renderedEdges?: SVGSVGElement
   private readonly nodeRole: string
+  private readonly itemLabel: string
   private readonly getNodeAriaLabel: (node: TNode, graph: Graph<TNode>) => string
 
   constructor(
@@ -33,6 +35,7 @@ export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
     options: GraphSceneRendererOptions<TNode> = {},
   ) {
     this.nodeRole = options.nodeRole ?? 'button'
+    this.itemLabel = options.itemLabel?.trim() || 'node'
     this.getNodeAriaLabel = options.getNodeAriaLabel ?? defaultNodeAriaLabel
   }
 
@@ -91,6 +94,9 @@ export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
 
       node.style.width = `${position.width}px`
       node.style.height = `${position.height}px`
+      if (node.dataset.itemLabel !== this.itemLabel) {
+        node.dataset.itemLabel = this.itemLabel
+      }
       if (node.getAttribute('role') !== this.nodeRole) {
         node.setAttribute('role', this.nodeRole)
       }
@@ -118,6 +124,7 @@ export class GraphSceneRenderer<TNode extends GraphNode = GraphNode> {
   ): HTMLElementTagNameMap['graph-node'] {
     const node = document.createElement('graph-node')
     node.id = graphNode.id
+    node.dataset.itemLabel = this.itemLabel
     node.setLabel(graphNode.label)
     node.style.left = `${position.x}px`
     node.style.top = `${position.y}px`

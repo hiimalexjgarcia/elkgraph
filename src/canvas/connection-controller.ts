@@ -21,6 +21,20 @@ export function nodeCenter(node: GraphNodeElement): Point {
   }
 }
 
+/** Canvas-space perimeter point matching the outgoing connection handle. */
+export function endpointAnchor(node: GraphNodeElement, direction?: string): Point {
+  switch (direction) {
+    case 'RIGHT':
+      return { x: node.offsetLeft + node.offsetWidth, y: node.offsetTop + node.offsetHeight / 2 }
+    case 'UP':
+      return { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop }
+    case 'LEFT':
+      return { x: node.offsetLeft, y: node.offsetTop + node.offsetHeight / 2 }
+    default:
+      return { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight }
+  }
+}
+
 export type ConnectionDropKind = 'connect' | 'self' | 'duplicate' | 'cycle'
 
 const connectionDropMessages: Record<Exclude<ConnectionDropKind, 'connect'>, string> = {
@@ -272,7 +286,7 @@ export class GraphConnectionController {
 
   private updatePreview(drag: ConnectionDrag, client: Point): void {
     const line = this.ensurePreview()
-    const start = nodeCenter(drag.source)
+    const start = endpointAnchor(drag.source, this.callbacks.container.dataset.layoutDirection)
     const end = this.callbacks.canvasPointFromClient(client.x, client.y)
     if (!line || !end) {
       return

@@ -2,12 +2,92 @@
    demo-level dark body background. Library component styles come from
    'elkgraph/styles.css'. */
 
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+#graph-editor {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 430px;
+    box-sizing: border-box;
+}
+
+#graph-editor .graph-viewport {
+    flex: 1 1 0%;
+    height: auto;
+    min-height: 320px;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+    #graph-editor {
+        min-height: 0;
+    }
+
+    #graph-editor .graph-viewport {
+        min-height: 0;
+        height: auto;
+    }
+}
+
+.task-progress-status {
+    white-space: nowrap;
+    flex: 0 0 auto;
+    margin-left: 0.5rem;
+}
+
 .github-ribbon {
     display: none;
 }
 
 @media (min-width: 768px) and (min-height: 481px), (min-width: 768px) and (orientation: portrait) {
-    .github-ribbon {
+    html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+#graph-editor {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 430px;
+    box-sizing: border-box;
+}
+
+#graph-editor .graph-viewport {
+    flex: 1 1 0%;
+    height: auto;
+    min-height: 320px;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+    #graph-editor {
+        min-height: 0;
+    }
+
+    #graph-editor .graph-viewport {
+        min-height: 0;
+        height: auto;
+    }
+}
+
+.task-progress-status {
+    white-space: nowrap;
+    flex: 0 0 auto;
+    margin-left: 0.5rem;
+}
+
+.github-ribbon {
         display: block;
         position: absolute;
         top: 0;
@@ -93,7 +173,47 @@
 }
 
 @media print {
-    .github-ribbon {
+    html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+#graph-editor {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 430px;
+    box-sizing: border-box;
+}
+
+#graph-editor .graph-viewport {
+    flex: 1 1 0%;
+    height: auto;
+    min-height: 320px;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+    #graph-editor {
+        min-height: 0;
+    }
+
+    #graph-editor .graph-viewport {
+        min-height: 0;
+        height: auto;
+    }
+}
+
+.task-progress-status {
+    white-space: nowrap;
+    flex: 0 0 auto;
+    margin-left: 0.5rem;
+}
+
+.github-ribbon {
         display: none;
     }
 }
@@ -102,10 +222,28 @@ graph-node.task-mode {
     transition: opacity 150ms ease;
 }
 
+graph-node.task-mode.task-ready::part(node) {
+    background-color: #fff;
+    border-color: #495057;
+    border-left: 3px solid #0d6efd;
+}
+
+graph-node.task-mode.task-complete::part(node) {
+    background-color: #eef7f1;
+    border-color: #75b798;
+    border-left: 3px solid #198754;
+}
+
+graph-node.task-mode.task-blocked::part(node) {
+    background-color: #f1f3f5;
+    border-style: dashed;
+    border-color: #adb5bd;
+}
+
 graph-node.task-mode.task-blocked {
     /* Dim just enough to read as blocked while keeping 12.8px label text above
        4.5:1 contrast (0.55 dropped it to ~3.6:1). */
-    opacity: 0.7;
+    opacity: 0.78;
 }
 
 graph-node.task-mode .task-checkbox-hit {
@@ -178,6 +316,23 @@ graph-node.task-mode.task-complete .graph-node-label {
 
     .github-ribbon:focus-visible span {
         outline-color: #0dcaf0;
+    }
+
+    graph-node.task-mode.task-ready::part(node) {
+        background-color: #2b3035;
+        border-color: #6c757d;
+        border-left-color: #6ea8fe;
+    }
+
+    graph-node.task-mode.task-complete::part(node) {
+        background-color: #1c2e24;
+        border-color: #3d7a5a;
+        border-left-color: #75b798;
+    }
+
+    graph-node.task-mode.task-blocked::part(node) {
+        background-color: #262a2e;
+        border-color: #5c636a;
     }
 
     graph-node.task-mode .task-checkbox {
@@ -279,6 +434,16 @@ graph-node.task-mode.task-complete .graph-node-label {
 }
 
 @media (prefers-contrast: more) {
+    graph-node.task-mode.task-ready::part(node),
+    graph-node.task-mode.task-complete::part(node) {
+        border-width: 2px;
+        border-left-width: 4px;
+    }
+
+    graph-node.task-mode.task-blocked::part(node) {
+        border-width: 2px;
+    }
+
     .github-ribbon span {
         border-top: 1px solid rgba(255, 255, 255, 0.5);
         border-bottom: 1px solid rgba(255, 255, 255, 0.5);

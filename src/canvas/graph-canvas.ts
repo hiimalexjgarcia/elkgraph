@@ -20,6 +20,8 @@ export interface NodeDecorationContext<TNode extends GraphNode = GraphNode> {
   recordHistory: (label: string, message: string, mutate: () => void) => void
   /** Re-run node decorators and truncation checks without re-running ELK layout. */
   refreshNodes: () => void
+  /** Post a status announcement in the editor status row. */
+  setStatus: (message: string, options?: { transient?: boolean }) => void
 }
 
 export type NodeDecorator<TNode extends GraphNode = GraphNode> = (
@@ -39,10 +41,14 @@ export interface GraphCanvasOptions<TNode extends GraphNode = GraphNode> {
   getNodeAriaLabel?: (node: TNode, graph: Graph<TNode>) => string
   /** Custom ARIA role applied to `<graph-node>` elements (defaults to `"button"`). */
   nodeRole?: string
+  /** Singular item noun used for inline-editing accessible labels (defaults to `"node"`). */
+  itemLabel?: string
   /** Optional provider for touch details popover metadata on truncated labels. */
   getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
   /** Set to `false` to disable the built-in touch details popover for clipped labels. */
   enableNodeDetailsPopover?: boolean
+  /** Called whenever the viewport zoom changes (including silent initial/layout fits). */
+  onZoomChange?: (zoom: number, options?: { silent?: boolean }) => void
 }
 
 /** Detail for the `graph-rendered` event dispatched on the canvas container. */
@@ -60,6 +66,7 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
   private readonly detailsPopover?: GraphNodeDetailsPopover<GraphNode>
   private readonly highlightTimers = new Map<string, number>()
   private renderGeneration = 0
+  private pendingFitAfterRender = false
   private mounted = false
   private disposed = false
   private readonly emptyState: HTMLElement | null
@@ -75,12 +82,13 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
     private readonly graph: Graph<TNode>,
     private readonly viewport: HTMLDivElement,
     surface: HTMLDivElement,
-    private readonly onStatus: (message: string) => void = () => {},
+    private readonly onStatus: (message: string, options?: { transient?: boolean }) => void = () => {},
     private readonly onSelectNode: (nodeId: string) => void = () => {},
     options: GraphCanvasOptions<TNode> = {},
   ) {
     this.layoutDirection = options.layoutDirection ?? 'DOWN'
     this.layoutAlgorithm = options.layoutAlgorithm ?? 'layered'
+    this.container.dataset.layoutDirection = this.layoutDirection
     this.history = options.history
     this.decorateNode = options.decorateNode as NodeDecorator<GraphNode> | undefined
     this.getNodeAriaLabel = (options.getNodeAriaLabel as ((node: GraphNode, graph: Graph) => string) | undefined)
@@ -95,17 +103,22 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
         }
       },
       refreshNodes: () => this.refreshNodes(),
+      setStatus: (message, statusOptions) => this.onStatus(message, statusOptions),
     }
     this.scene = new GraphSceneRenderer(container, {
       nodeRole: options.nodeRole,
+      itemLabel: options.itemLabel,
       getNodeAriaLabel: this.getNodeAriaLabel,
     })
     this.viewportController = new GraphViewportController(
       viewport,
       surface,
       container,
-      (zoom) => {
-        this.onStatus(`Zoom ${Math.round(zoom * 100)}%`)
+      (zoom, zoomOptions) => {
+        options.onZoomChange?.(zoom, zoomOptions)
+        if (!zoomOptions?.silent) {
+          this.onStatus(`Zoom ${Math.round(zoom * 100)}%`, { transient: true })
+        }
       },
     )
     this.interactions = new GraphInteractionController(container, graph, (element, id) => {
@@ -206,8 +219,8 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
     this.viewportController.zoomOut()
   }
 
-  fitToScreen(): void {
-    this.viewportController.fitToScreen()
+  fitToScreen(options: { silent?: boolean } = {}): void {
+    this.viewportController.fitToScreen(options)
   }
 
   suppressClickOnce(): void {
@@ -289,11 +302,14 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
 
   setLayoutDirection(direction: LayoutDirection): void {
     this.layoutDirection = direction
+    this.container.dataset.layoutDirection = direction
+    this.pendingFitAfterRender = true
     this.render().catch(console.error)
   }
 
   setLayoutAlgorithm(algorithm: LayoutAlgorithm): void {
     this.layoutAlgorithm = algorithm
+    this.pendingFitAfterRender = true
     this.render().catch(console.error)
   }
 
@@ -368,7 +384,8 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
         this.transition.setRoutes(layout.edges)
       }
       this.scene.markRedundantEdges(redundantIds)
-      this.viewportController.fitToScreen()
+      this.pendingFitAfterRender = false
+      this.viewportController.fitToScreen({ silent: true })
       return
     }
 
@@ -384,5 +401,9 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
     })
     this.scene.markRedundantEdges(redundantIds)
     requestAnimationFrame(() => this.scene.markRedundantEdges(redundantIds))
+    if (this.pendingFitAfterRender) {
+      this.pendingFitAfterRender = false
+      this.viewportController.fitToScreen({ silent: true })
+    }
   }
 }

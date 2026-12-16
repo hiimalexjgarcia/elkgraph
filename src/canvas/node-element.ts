@@ -43,15 +43,6 @@ export class GraphNodeElement extends BaseHTMLElement {
           box-shadow: rgba(0, 0, 0, .25) 3px 3px 3px;
         }
 
-        @media (prefers-color-scheme: dark) {
-          .node {
-            border-color: #6c757d;
-            background-color: #343a40;
-            color: #f8f9fa;
-            box-shadow: rgba(0, 0, 0, .5) 3px 3px 3px;
-          }
-        }
-
         @media (prefers-contrast: more) {
           .node {
             border-width: 2px;
@@ -63,7 +54,28 @@ export class GraphNodeElement extends BaseHTMLElement {
           flex: 1 1 auto;
           width: 100%;
           height: 100%;
+          padding: 0 6px;
           font: inherit;
+          font-size: 0.8rem;
+          color: #212529;
+          background-color: #fff;
+          border: 1px solid #0d6efd;
+          outline: none;
+        }
+
+        @media (prefers-color-scheme: dark) {
+          .node {
+            border-color: #6c757d;
+            background-color: #343a40;
+            color: #f8f9fa;
+            box-shadow: rgba(0, 0, 0, .5) 3px 3px 3px;
+          }
+
+          input {
+            color: #f8f9fa;
+            background-color: #16191d;
+            border-color: #0dcaf0;
+          }
         }
 
         ::slotted([slot="start"]) {
@@ -164,10 +176,14 @@ export class GraphNodeElement extends BaseHTMLElement {
     }
 
     const originalLabel = this.getLabel()
+    const itemName = this.dataset.itemLabel?.trim() || 'node'
     const input = document.createElement('input')
     input.type = 'text'
     input.value = originalLabel
-    input.setAttribute('aria-label', `Edit label for node ${this.id}`)
+    input.setAttribute(
+      'aria-label',
+      originalLabel ? `Edit ${itemName} "${originalLabel}"` : `Edit ${itemName} label`,
+    )
     this.editingInput = input
     this.dispatchEvent(new Event('label-edit-start', { bubbles: true, composed: true }))
     nodeContent.replaceChildren(input)

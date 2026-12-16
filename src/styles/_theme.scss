@@ -1,3 +1,7 @@
+:root {
+    color-scheme: light dark;
+}
+
 /* Dark mode support */
 @media (prefers-color-scheme: dark) {
     .graph-viewport {
@@ -58,7 +62,7 @@
         color: #adb5bd;
     }
 
-    .graph-edges path {
+    .graph-edges path.graph-edge-line {
         stroke: #dee2e6;
     }
 
@@ -66,17 +70,35 @@
         fill: #dee2e6;
     }
 
-    .graph-edges path.graph-edge-selected,
-    .graph-edges path:focus-visible {
+    .graph-edges path.graph-edge-line.graph-edge-selected,
+    .graph-edges path.graph-edge-line.graph-edge-focused {
         stroke: #0dcaf0;
     }
 
-    .graph-edges path.graph-edge-redundant {
+    .graph-edges path.graph-edge-line.graph-edge-redundant {
         stroke: #ffc107;
     }
 
-    .graph-edges path.graph-edge-redundant.graph-edge-selected {
+    .graph-edges path.graph-edge-line.graph-edge-redundant.graph-edge-selected,
+    .graph-edges path.graph-edge-line.graph-edge-redundant.graph-edge-focused {
         stroke: #0dcaf0;
+    }
+
+    .graph-edges path.graph-edge-hit,
+    .graph-edges path.graph-edge-hit.graph-edge-selected {
+        fill: transparent;
+        stroke: transparent;
+    }
+
+    .graph-edges path.graph-edge-hit:focus-visible {
+        fill: transparent;
+        stroke: rgba(13, 202, 240, 0.25);
+    }
+
+    .graph-endpoint {
+        border-color: #212529;
+        background: #0dcaf0;
+        box-shadow: 0 0 0 2px rgba(13, 202, 240, 0.25);
     }
 
     graph-node:focus,
@@ -157,8 +179,88 @@
         border-color: #6c757d;
     }
 
-    .graph-toolbar .btn:focus-visible {
+    .graph-toolbar .btn:focus-visible,
+    .graph-zoom-hud .btn:focus-visible {
         outline-color: #0dcaf0;
+    }
+
+    .graph-toolbar .form-select {
+        background-color: #2b3035;
+        color: #f8f9fa;
+        border-color: #495057;
+        --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+    }
+
+    .graph-toolbar .form-select:disabled {
+        background-color: #212529;
+        color: #adb5bd;
+        border-color: #343a40;
+        opacity: 0.65;
+    }
+
+    .graph-toolbar label.text-secondary,
+    .graph-status-row .text-secondary,
+    #graph-selection-status,
+    .graph-selection-status {
+        color: #adb5bd !important;
+    }
+
+    .graph-toolbar__divider {
+        background: #495057;
+    }
+
+    .graph-toolbar .btn-outline-secondary,
+    .graph-zoom-hud .btn-outline-secondary,
+    .graph-empty-state .btn-outline-secondary,
+    .graph-history .btn-outline-secondary {
+        color: #dee2e6;
+        border-color: #6c757d;
+        --bs-btn-color: #dee2e6;
+        --bs-btn-border-color: #6c757d;
+        --bs-btn-hover-color: #fff;
+        --bs-btn-hover-bg: #495057;
+        --bs-btn-hover-border-color: #6c757d;
+        --bs-btn-active-color: #fff;
+        --bs-btn-active-bg: #495057;
+        --bs-btn-active-border-color: #6c757d;
+        --bs-btn-disabled-color: #adb5bd;
+        --bs-btn-disabled-border-color: #495057;
+    }
+
+    .graph-toolbar .btn-outline-primary {
+        color: #6ea8fe;
+        border-color: #6ea8fe;
+        --bs-btn-color: #6ea8fe;
+        --bs-btn-border-color: #6ea8fe;
+        --bs-btn-hover-color: #052c65;
+        --bs-btn-hover-bg: #6ea8fe;
+        --bs-btn-hover-border-color: #6ea8fe;
+        --bs-btn-active-color: #052c65;
+        --bs-btn-active-bg: #6ea8fe;
+        --bs-btn-active-border-color: #6ea8fe;
+    }
+
+    .graph-toolbar .btn-outline-danger {
+        color: #ea868f;
+        border-color: #ea868f;
+        --bs-btn-color: #ea868f;
+        --bs-btn-border-color: #ea868f;
+        --bs-btn-hover-color: #2c0b0e;
+        --bs-btn-hover-bg: #ea868f;
+        --bs-btn-hover-border-color: #ea868f;
+        --bs-btn-active-color: #2c0b0e;
+        --bs-btn-active-bg: #ea868f;
+        --bs-btn-active-border-color: #ea868f;
+    }
+
+    .graph-zoom-hud {
+        background: rgba(33, 37, 41, 0.92);
+        border-color: #495057;
+        box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.45);
+    }
+
+    .graph-zoom-hud .btn-outline-secondary {
+        border-color: transparent;
     }
 
     #graph-action-status,
@@ -253,6 +355,10 @@
     .graph-shortcuts .text-secondary {
         color: #adb5bd !important;
     }
+
+    .graph-shortcuts__touch {
+        border-bottom-color: #495057;
+    }
 }
 
 /* High contrast mode support */
@@ -274,19 +380,21 @@
         border-width: 2px;
     }
 
-    .graph-edges path {
+    .graph-edges path.graph-edge-line {
         stroke-width: 3px;
     }
 
-    .graph-edges path.graph-edge-selected,
-    .graph-edges path:focus-visible {
+    .graph-edges path.graph-edge-line.graph-edge-selected,
+    .graph-edges path.graph-edge-line.graph-edge-focused {
         stroke-width: 5px;
     }
 
-    .graph-toolbar .btn:focus-visible {
+    .graph-toolbar .btn:focus-visible,
+    .graph-zoom-hud .btn:focus-visible {
         outline-width: 3px;
     }
 
+    .graph-zoom-hud,
     .graph-node-details {
         border-width: 2px;
     }

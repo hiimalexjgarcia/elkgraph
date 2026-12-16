@@ -32,6 +32,7 @@ export {
   unclampedNodePositionFromCenter,
 } from './graph/node-geometry'
 export {
+  algorithmSupportsDirection,
   layoutGraph,
   type EdgeRoute,
   type GraphLayout,

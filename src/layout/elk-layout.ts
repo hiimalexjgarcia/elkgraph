@@ -20,6 +20,13 @@ async function getElk(): Promise<ElkLike> {
 export type LayoutDirection = 'DOWN' | 'RIGHT' | 'UP' | 'LEFT'
 export type LayoutAlgorithm = 'layered' | 'stress' | 'force' | 'radial' | 'mrtree' | 'box'
 
+const directionalAlgorithms = new Set<LayoutAlgorithm>(['layered', 'mrtree'])
+
+/** True when ELK honors `elk.direction` for the given layout algorithm. */
+export function algorithmSupportsDirection(algorithm: LayoutAlgorithm): boolean {
+  return directionalAlgorithms.has(algorithm)
+}
+
 export interface LayoutOptions {
   direction?: LayoutDirection
   algorithm?: LayoutAlgorithm
