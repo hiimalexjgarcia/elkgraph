@@ -1,5 +1,5 @@
 import type { Point } from '../graph/graph'
-import { isGraphElementAtPoint } from '../dom/interaction'
+import { isGraphElementAtPoint, isInteractivePath, isViewportOverlayPath } from '../dom/interaction'
 
 export interface Rect {
   left: number
@@ -95,11 +95,14 @@ export class GraphMarqueeSelectionController {
   }
 
   private handlePointerDown(event: PointerEvent): void {
+    const path = event.composedPath()
     if (
       this.drag
       || event.button !== 0
       || !event.shiftKey
       || event.pointerType === 'touch'
+      || isInteractivePath(path)
+      || isViewportOverlayPath(path)
       || isGraphElementAtPoint(event.clientX, event.clientY)
     ) {
       return

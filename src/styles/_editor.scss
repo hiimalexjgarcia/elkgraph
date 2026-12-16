@@ -10,8 +10,13 @@
     resize: vertical;
 }
 
+.graph-toolbar {
+    gap: 0.35rem;
+}
+
 /* Explicit focus indicators for buttons */
-.graph-toolbar .btn:focus-visible {
+.graph-toolbar .btn:focus-visible,
+.graph-zoom-hud .btn:focus-visible {
     outline: 2px solid #0d6efd;
     outline-offset: 2px;
 }
@@ -30,20 +35,22 @@
     min-height: 44px;
 }
 
+.graph-toolbar__control--disabled {
+    opacity: 0.5;
+}
+
 #add-node.active,
 .graph-add-node.active {
     box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
-/* Group separators appear only where the toolbar is a long scrolling row, so
-   the control groups are easier to scan without adding desktop clutter. */
 .graph-toolbar__divider {
-    display: none;
+    display: block;
     align-self: center;
     flex: 0 0 auto;
     width: 1px;
     height: 24px;
-    margin: 0 0.15rem;
+    margin: 0;
     background: var(--bs-border-color, #dee2e6);
 }
 
@@ -152,15 +159,18 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 0.25rem;
-    margin-left: 0.5rem;
 }
 
 .graph-history[hidden] {
     display: none;
 }
 
-.graph-undo {
+.graph-status-row .graph-history {
+    gap: 0.25rem;
+    margin-left: 0.5rem;
+}
+
+.graph-status-row .graph-undo {
     flex: 0 0 auto;
     padding: 0.1rem 0.45rem;
     line-height: 1.2;
@@ -168,6 +178,54 @@
 
 .graph-undo:disabled {
     opacity: 0.35;
+}
+
+/* Floating canvas zoom HUD (bottom-right of viewport) */
+.graph-zoom-hud {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 1020;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.25rem;
+    border-radius: 0.5rem;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.12);
+}
+
+.graph-zoom-hud .btn {
+    min-width: 38px;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    border-color: transparent;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.graph-zoom-hud__fit {
+    padding-inline: 0.5rem;
+}
+
+.graph-zoom-hud__level {
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+    .graph-zoom-hud .btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .graph-editor:has(.graph-selection-bar:not([hidden])) .graph-zoom-hud {
+        bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    }
 }
 
 .graph-clipboard-status {
@@ -287,10 +345,15 @@
 }
 
 @media (pointer: coarse), (max-width: 767px) {
-    /* Replace the floating status-row history buttons with the bottom bar
+    /* Replace the toolbar/status-row history buttons with the bottom bar
        when the consumer includes #graph-selection-bar. */
     .graph-editor--has-selection-bar .graph-history {
-        display: none;
+        display: none !important;
+        visibility: hidden;
+    }
+
+    .graph-editor--has-selection-bar .graph-history .bi::before {
+        content: none !important;
     }
 
     .graph-editor--has-selection-bar .graph-status-row--has-undo {
@@ -415,7 +478,8 @@
     right: 1rem;
     top: 7.5rem;
     z-index: 1050;
-    max-width: min(23.5rem, calc(100vw - 2rem));
+    width: min(36rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
     max-height: calc(100% - 8.5rem);
     overflow-y: auto;
     padding: 0.75rem 1rem;
@@ -444,8 +508,17 @@
     padding: 0;
     list-style: none;
     display: grid;
-    gap: 0.25rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.25rem;
+    row-gap: 0.3rem;
     font-size: 0.875rem;
+}
+
+.graph-shortcuts__list li {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem;
 }
 
 .graph-shortcuts kbd {
@@ -520,14 +593,49 @@
    breakpoint) dock the panel to the bottom and cap its height so it never
    covers the whole canvas. These rules follow the base styles so they win. */
 @media (max-width: 767px), (hover: none), (pointer: coarse) {
+    .graph-shortcuts:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+    }
+
     .graph-shortcuts {
         left: 0.75rem;
         right: 0.75rem;
         top: auto;
         bottom: 0.75rem;
+        width: auto;
         max-width: none;
         max-height: 40dvh;
         overflow: auto;
+    }
+
+    .graph-shortcuts__header {
+        order: 0;
+    }
+
+    .graph-shortcuts__touch {
+        order: 1;
+        margin-bottom: 0.5rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+    }
+
+    .graph-shortcuts__touch .graph-shortcuts__list {
+        grid-template-columns: 1fr;
+    }
+
+    .graph-shortcuts__hint {
+        order: 3;
+    }
+
+    .graph-shortcuts > .graph-shortcuts__list {
+        order: 2;
+        grid-template-columns: 1fr;
+    }
+
+    .graph-editor:has(.graph-selection-bar:not([hidden])) .graph-shortcuts {
+        bottom: calc(4.75rem + env(safe-area-inset-bottom));
+        max-height: min(40dvh, calc(100dvh - 11rem));
     }
 }
 

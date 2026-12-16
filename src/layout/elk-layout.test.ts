@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Graph } from '../graph/graph'
 import { graphNodeHeight, graphNodeWidth } from '../graph/node-geometry'
-import { layoutGraph } from './elk-layout'
+import { algorithmSupportsDirection, layoutGraph } from './elk-layout'
 
 describe('layoutGraph', () => {
   it('preserves positioned isolated nodes without affecting connected node layout', async () => {
@@ -75,5 +75,16 @@ describe('layoutGraph', () => {
     expect(layout.minY).toBe(-40)
     expect(layout.width).toBe(80 + graphNodeWidth)
     expect(layout.height).toBe(60 + graphNodeHeight)
+  })
+})
+
+describe('algorithmSupportsDirection', () => {
+  it('returns true only for directional algorithms', () => {
+    expect(algorithmSupportsDirection('layered')).toBe(true)
+    expect(algorithmSupportsDirection('mrtree')).toBe(true)
+    expect(algorithmSupportsDirection('stress')).toBe(false)
+    expect(algorithmSupportsDirection('force')).toBe(false)
+    expect(algorithmSupportsDirection('radial')).toBe(false)
+    expect(algorithmSupportsDirection('box')).toBe(false)
   })
 })

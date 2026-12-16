@@ -58,7 +58,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
             <i class="bi bi-upload" aria-hidden="true"></i>
           </button>
         </div>
-        <button id="${id('show-graph')}" data-graph-role="show-graph" class="btn btn-sm btn-secondary" type="button" aria-label="${graphName} JSON" aria-keyshortcuts="G" title="View, export, or import ${graphLower} JSON (G)">
+        <button id="${id('show-graph')}" data-graph-role="show-graph" class="btn btn-sm btn-outline-secondary" type="button" aria-label="${graphName} JSON" aria-keyshortcuts="G" title="View, export, or import ${graphLower} JSON (G)">
           <i class="bi bi-braces" aria-hidden="true"></i>
         </button>`
     : ''
@@ -130,6 +130,10 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
               <i class="bi bi-plus-lg" aria-hidden="true"></i>
               Add your first ${item}
             </button>${emptyImportButton}
+            <button id="${id('empty-undo')}" data-graph-role="empty-undo" type="button" class="btn btn-outline-secondary btn-sm" hidden>
+              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+              Undo
+            </button>
           </div>
         </div>`
     : ''
@@ -190,7 +194,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         <div class="modal-dialog modal-dialog-scrollable modal-lg">
           <div class="modal-content">
             <div class="modal-header">
-              <h1 id="${id('graph-modal-title')}" class="modal-title fs-5">${graphName} JSON</h1>
+              <h2 id="${id('graph-modal-title')}" class="modal-title fs-5">${graphName} JSON</h2>
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
@@ -221,13 +225,22 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
 
   return `
       <a href="#${id('graph-viewport')}" class="visually-hidden-focusable">Skip to ${graphLower}</a>
-      <div class="d-flex flex-wrap align-items-center gap-2 m-3 graph-toolbar" role="toolbar" aria-label="${graphName} controls">
+      <div class="d-flex flex-wrap align-items-center m-3 graph-toolbar" role="toolbar" aria-label="${graphName} controls">
         <button id="${id('add-node')}" data-graph-role="add-node" class="btn btn-sm btn-primary graph-add-node" type="button" aria-label="Add ${item}" aria-keyshortcuts="N" title="Add ${item} (N)">
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
-        </button>${importExportToolbar}${shortcutsToggleButton}
+        </button>
+        <div id="${id('graph-history')}" data-graph-role="history" class="btn-group graph-history" role="group" aria-label="Undo and redo">
+          <button id="${id('undo-last')}" data-graph-role="undo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)" disabled>
+            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+          </button>
+          <button id="${id('redo-last')}" data-graph-role="redo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (Ctrl+Shift+Z)" disabled>
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+          </button>
+        </div>
+        <span class="graph-toolbar__divider" aria-hidden="true"></span>${importExportToolbar}${shortcutsToggleButton}
         <span class="graph-toolbar__divider" aria-hidden="true"></span>
 
-        <label class="d-inline-flex align-items-center gap-2 small text-secondary ms-1" for="${id('layout-direction')}" title="Layout direction">
+        <label class="d-inline-flex align-items-center gap-2 small text-secondary" for="${id('layout-direction')}" title="Layout direction">
           <i id="${id('layout-direction-icon')}" data-graph-role="layout-direction-icon" class="bi bi-arrow-down" aria-hidden="true"></i>
           <select id="${id('layout-direction')}" data-graph-role="layout-direction" class="form-select form-select-sm" aria-label="Layout direction" style="width: auto;">
             <option value="DOWN" selected>Down</option>
@@ -236,7 +249,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
             <option value="LEFT">Left</option>
           </select>
         </label>
-        <label class="d-inline-flex align-items-center gap-2 small text-secondary ms-1" for="${id('layout-algorithm')}" title="Layout algorithm">
+        <label class="d-inline-flex align-items-center gap-2 small text-secondary" for="${id('layout-algorithm')}" title="Layout algorithm">
           <i id="${id('layout-algorithm-icon')}" data-graph-role="layout-algorithm-icon" class="bi bi-layers" aria-hidden="true"></i>
           <select id="${id('layout-algorithm')}" data-graph-role="layout-algorithm" class="form-select form-select-sm" aria-label="Layout algorithm" style="width: auto;">
             <option value="layered" selected>Layered</option>
@@ -260,29 +273,9 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         <button id="${id('insert-node-selected')}" data-graph-role="insert-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Insert ${item}" title="Insert ${item} between connected ${items}" disabled>
           <i class="bi bi-diagram-2" aria-hidden="true"></i>
         </button>
-        <span class="graph-toolbar__divider" aria-hidden="true"></span>
-        <div class="btn-group" role="group" aria-label="${graphName} zoom">
-          <button id="${id('zoom-out')}" data-graph-role="zoom-out" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)">
-            <i class="bi bi-dash-lg" aria-hidden="true"></i>
-          </button>
-          <button id="${id('fit-graph')}" data-graph-role="fit-graph" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Fit graph" aria-keyshortcuts="F" title="Fit graph (F)">
-            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
-          </button>
-          <button id="${id('zoom-in')}" data-graph-role="zoom-in" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">
-            <i class="bi bi-plus-lg" aria-hidden="true"></i>
-          </button>
-        </div>
       </div>
       <div class="graph-status-row">
         <span id="${id('graph-action-status')}" data-graph-role="action-status" class="small text-secondary graph-action-status" role="status" aria-live="polite"></span>
-        <span id="${id('graph-history')}" data-graph-role="history" class="graph-history" hidden>
-          <button id="${id('undo-last')}" data-graph-role="undo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)" disabled>
-            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
-          </button>
-          <button id="${id('redo-last')}" data-graph-role="redo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (Ctrl+Shift+Z)" disabled>
-            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          </button>
-        </span>
         <span id="${id('graph-clipboard-status')}" data-graph-role="clipboard-status" class="graph-clipboard-status" hidden>
           <i class="bi bi-clipboard" aria-hidden="true"></i>
           <span data-graph-role="clipboard-label" class="graph-clipboard-status__label"></span>
@@ -293,6 +286,18 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
       <div id="${id('graph-viewport')}" data-graph-role="viewport" class="graph-viewport" role="region" aria-label="${graphName} workspace">${emptyState}
         <div id="${id('graph-surface')}" data-graph-role="surface" class="graph-surface">
           <div id="${id('graph-canvas')}" data-graph-role="canvas" class="graph-canvas"></div>
+        </div>
+        <div class="graph-zoom-hud" data-graph-role="zoom-hud" role="group" aria-label="${graphName} zoom">
+          <button id="${id('zoom-out')}" data-graph-role="zoom-out" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)">
+            <i class="bi bi-dash-lg" aria-hidden="true"></i>
+          </button>
+          <button id="${id('fit-graph')}" data-graph-role="fit-graph" class="btn btn-sm btn-outline-secondary graph-zoom-hud__fit" type="button" aria-label="Fit graph" aria-keyshortcuts="F" title="Fit graph (F)">
+            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+            <span id="${id('zoom-level')}" data-graph-role="zoom-level" class="graph-zoom-hud__level" aria-hidden="true">100%</span>
+          </button>
+          <button id="${id('zoom-in')}" data-graph-role="zoom-in" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          </button>
         </div>
       </div>${selectionBar}${importExportModal}
   `.trim()

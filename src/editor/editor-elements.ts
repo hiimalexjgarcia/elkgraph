@@ -40,6 +40,7 @@ export interface EditorElements {
   zoomInButton: HTMLButtonElement
   zoomOutButton: HTMLButtonElement
   fitGraphButton: HTMLButtonElement
+  zoomLevel: HTMLElement | null
   actionStatus: HTMLSpanElement
   clipboardStatus: HTMLElement | null
   clipboardLabel: HTMLElement | null
@@ -49,6 +50,7 @@ export interface EditorElements {
   redoButton: HTMLButtonElement | null
   emptyAddButton: HTMLButtonElement | null
   emptyImportButton: HTMLButtonElement | null
+  emptyUndoButton: HTMLButtonElement | null
   importGraphInput: HTMLInputElement | null
   graphDump: HTMLElement | null
   graphModalElement: HTMLElement | null
@@ -85,6 +87,7 @@ export function resolveEditorElements(root: HTMLElement): EditorElements {
     zoomInButton: requireEditorElement(root, 'zoom-in', 'zoom-in'),
     zoomOutButton: requireEditorElement(root, 'zoom-out', 'zoom-out'),
     fitGraphButton: requireEditorElement(root, 'fit-graph', 'fit-graph'),
+    zoomLevel: queryEditorElement(root, 'zoom-level', 'zoom-level'),
     actionStatus: requireEditorElement(root, 'action-status', 'graph-action-status'),
     clipboardStatus,
     clipboardLabel: clipboardStatus?.querySelector<HTMLElement>('[data-graph-role="clipboard-label"]') ?? null,
@@ -94,6 +97,7 @@ export function resolveEditorElements(root: HTMLElement): EditorElements {
     redoButton: queryEditorElement(root, 'redo', 'redo-last'),
     emptyAddButton: queryEditorElement(root, 'empty-add-node', 'empty-add-node'),
     emptyImportButton: queryEditorElement(root, 'empty-import-graph', 'empty-import-graph'),
+    emptyUndoButton: queryEditorElement(root, 'empty-undo', 'empty-undo'),
     importGraphInput: queryEditorElement(root, 'import-input', 'import-graph-input'),
     graphDump: queryEditorElement(root, 'graph-dump', 'graph-dump'),
     graphModalElement: queryEditorElement(root, 'modal', 'graph-modal'),

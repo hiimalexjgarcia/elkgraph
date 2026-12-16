@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportGraphJson, GraphHistory, parseGraphJson } from 'elkgraph'
 import { isNodeCompleted, isTaskReady, TaskGraph, type TaskNode } from './task-graph'
-import { createTaskModeOptions } from './task-mode'
+import { createTaskModeOptions, formatTaskProgress, formatTaskUnlockAnnouncement } from './task-mode'
 
 function buildTaskGraph(): TaskGraph {
   return new TaskGraph(
@@ -149,5 +149,35 @@ describe('createTaskModeOptions transformPastedNode', () => {
     const cut: TaskNode = { id: 't2', label: 'Deploy', completed: true }
     transformPastedNode!(cut, 'cut')
     expect(cut.completed).toBe(true)
+  })
+})
+
+describe('task mode progress and unlock announcements', () => {
+  it('formats completion counts and omits empty graphs', () => {
+    expect(formatTaskProgress(new TaskGraph([], []))).toBe('')
+
+    const graph = buildTaskGraph()
+    expect(formatTaskProgress(graph)).toBe('0 / 4 complete')
+
+    setCompleted(graph, 'a', true)
+    expect(formatTaskProgress(graph)).toBe('1 / 4 complete')
+  })
+
+  it('announces newly unlocked tasks or full completion', () => {
+    const graph = buildTaskGraph()
+    const previouslyBlocked = new Set(['b', 'c', 'd'])
+
+    setCompleted(graph, 'a', true)
+    expect(formatTaskUnlockAnnouncement(graph, previouslyBlocked)).toBe('2 tasks unlocked.')
+
+    const blockedD = new Set(['d'])
+    setCompleted(graph, 'b', true)
+    expect(formatTaskUnlockAnnouncement(graph, blockedD)).toBeUndefined()
+
+    setCompleted(graph, 'c', true)
+    expect(formatTaskUnlockAnnouncement(graph, blockedD)).toBe('"D" unlocked.')
+
+    setCompleted(graph, 'd', true)
+    expect(formatTaskUnlockAnnouncement(graph, new Set())).toBe('All 4 tasks complete!')
   })
 })

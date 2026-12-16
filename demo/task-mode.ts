@@ -11,6 +11,38 @@ const checkboxClass = 'task-checkbox'
 const checkboxHitClass = 'task-checkbox-hit'
 const blockedTitle = 'Complete predecessor tasks to unlock this task.'
 
+/** Format the summary of completed tasks for the status row, or empty string when no tasks exist. */
+export function formatTaskProgress(graph: Graph<TaskNode>): string {
+  const total = graph.nodes.length
+  if (total === 0) {
+    return ''
+  }
+  const completed = graph.nodes.filter((node) => isNodeCompleted(node)).length
+  return `${completed} / ${total} complete`
+}
+
+/** Build an announcement when completing a task unlocks downstream tasks or completes the graph. */
+export function formatTaskUnlockAnnouncement(
+  graph: Graph<TaskNode>,
+  previouslyBlockedIds: ReadonlySet<string>,
+): string | undefined {
+  if (graph.nodes.length > 0 && graph.nodes.every((node) => isNodeCompleted(node))) {
+    return `All ${graph.nodes.length} tasks complete!`
+  }
+  const unlocked = graph.nodes.filter(
+    (node) => previouslyBlockedIds.has(node.id)
+      && isTaskReady(graph, node.id)
+      && !isNodeCompleted(node),
+  )
+  if (unlocked.length === 1) {
+    return `"${unlocked[0].label}" unlocked.`
+  }
+  if (unlocked.length > 1) {
+    return `${unlocked.length} tasks unlocked.`
+  }
+  return undefined
+}
+
 function ensureCheckbox(
   element: GraphNodeElement,
   context: NodeDecorationContext<TaskNode>,
@@ -39,11 +71,22 @@ function ensureCheckbox(
       return
     }
     const completed = checkbox.checked
+    const previouslyBlockedIds = new Set(
+      context.graph.nodes
+        .filter((candidate) => !isTaskReady(context.graph, candidate.id))
+        .map((candidate) => candidate.id),
+    )
     context.recordHistory('Toggle task completion', 'Completion restored.', () => {
       node.completed = completed
     })
     // Readiness of every dependent task can change, so re-sync every node.
     context.refreshNodes()
+    if (completed) {
+      const announcement = formatTaskUnlockAnnouncement(context.graph, previouslyBlockedIds)
+      if (announcement) {
+        context.setStatus(announcement, { transient: true })
+      }
+    }
   })
 
   hitArea.appendChild(checkbox)
@@ -80,6 +123,7 @@ function decorateTaskNode(
   const ready = isTaskReady(context.graph, node.id)
 
   element.classList.toggle('task-blocked', !ready)
+  element.classList.toggle('task-ready', ready && !completed)
   element.classList.toggle('task-complete', completed)
   checkbox.parentElement?.classList.toggle('task-checkbox-hit--blocked', !ready)
 
@@ -118,5 +162,40 @@ export function createTaskModeOptions(): Pick<
         node.completed = false
       }
     },
+  }
+}
+
+/** Mount a live task completion counter (`N / M complete`) inside the editor status row. */
+export function mountTaskProgressIndicator(
+  root: HTMLElement,
+  graph: Graph<TaskNode>,
+): { refresh: () => void; dispose: () => void } {
+  const statusRow = root.querySelector<HTMLElement>('.graph-status-row')
+  const badge = document.createElement('span')
+  badge.id = 'task-progress-status'
+  badge.className = 'small text-secondary task-progress-status'
+  badge.setAttribute('aria-live', 'polite')
+
+  if (statusRow) {
+    const insertionAnchor = statusRow.querySelector<HTMLElement>(
+      '[data-graph-role="clipboard-status"], [data-graph-role="selection-status"]',
+    )
+    if (insertionAnchor) {
+      statusRow.insertBefore(badge, insertionAnchor)
+    } else {
+      statusRow.appendChild(badge)
+    }
+  }
+
+  const refresh = (): void => {
+    const text = formatTaskProgress(graph)
+    badge.textContent = text
+    badge.hidden = text.length === 0
+  }
+  refresh()
+
+  return {
+    refresh,
+    dispose: () => badge.remove(),
   }
 }

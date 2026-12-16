@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { isEditablePath, isInteractivePath } from './interaction'
+import { isEditablePath, isInteractivePath, isViewportOverlayPath } from './interaction'
 
 class FakeHTMLElement {
   isContentEditable = false
   dataset: Record<string, string | undefined> = {}
+  classes = new Set<string>()
+  classList = {
+    contains: (name: string) => this.classes.has(name),
+  }
 }
 
 class FakeInputElement extends FakeHTMLElement {
@@ -85,5 +89,24 @@ describe('isInteractivePath', () => {
     expect(isInteractivePath([button as unknown as EventTarget])).toBe(true)
     expect(isInteractivePath([ignored as unknown as EventTarget])).toBe(true)
     expect(isInteractivePath([plain as unknown as EventTarget])).toBe(false)
+  })
+})
+
+describe('isViewportOverlayPath', () => {
+  it('detects floating viewport overlays and handles elements lacking classList', () => {
+    const zoomHud = new FakeHTMLElement()
+    zoomHud.classes.add('graph-zoom-hud')
+    const emptyState = new FakeHTMLElement()
+    emptyState.classes.add('graph-empty-state')
+    const details = new FakeHTMLElement()
+    details.classes.add('graph-node-details')
+    const plain = new FakeHTMLElement()
+    const withoutClassList = Object.assign(new FakeHTMLElement(), { classList: undefined })
+
+    expect(isViewportOverlayPath([zoomHud as unknown as EventTarget])).toBe(true)
+    expect(isViewportOverlayPath([emptyState as unknown as EventTarget])).toBe(true)
+    expect(isViewportOverlayPath([details as unknown as EventTarget])).toBe(true)
+    expect(isViewportOverlayPath([plain as unknown as EventTarget])).toBe(false)
+    expect(isViewportOverlayPath([withoutClassList as unknown as EventTarget])).toBe(false)
   })
 })

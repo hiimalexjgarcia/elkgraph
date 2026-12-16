@@ -235,7 +235,7 @@ export class TaskMarkdownModal {
     const button = document.createElement('button')
     button.id = 'show-markdown'
     button.type = 'button'
-    button.className = 'btn btn-sm btn-secondary'
+    button.className = 'btn btn-sm btn-outline-secondary'
     button.setAttribute('aria-label', 'Task graph Markdown')
     button.setAttribute('aria-keyshortcuts', 'M')
     button.setAttribute('aria-haspopup', 'dialog')
@@ -290,7 +290,7 @@ export class TaskMarkdownModal {
       <div class="modal-dialog modal-dialog-scrollable modal-lg">
         <div class="modal-content">
           <div class="modal-header">
-            <h1 id="task-markdown-modal-title" class="modal-title fs-5"></h1>
+            <h2 id="task-markdown-modal-title" class="modal-title fs-5"></h2>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
@@ -358,7 +358,7 @@ export class TaskMarkdownModal {
     const items = buildTaskMarkdownItems(this.graph)
     const fragment = document.createDocumentFragment()
 
-    const heading = document.createElement('h2')
+    const heading = document.createElement('h3')
     heading.className = 'task-markdown-preview__title'
     heading.textContent = this.title
     fragment.appendChild(heading)

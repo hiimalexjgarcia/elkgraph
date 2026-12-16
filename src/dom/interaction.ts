@@ -18,8 +18,10 @@ const nonTextInputTypes = new Set([
   'submit',
 ])
 
-/** Elements that count as "the graph" for hit-testing empty canvas space. */
-const GRAPH_ELEMENT_SELECTOR = 'graph-node, .graph-endpoint, .graph-edges path[data-edge-id]'
+/** Elements that count as "the graph" or viewport overlays for hit-testing empty canvas space. */
+const GRAPH_ELEMENT_SELECTOR = 'graph-node, .graph-endpoint, .graph-edges path[data-edge-id], .graph-zoom-hud, .graph-empty-state, .graph-node-details'
+
+const VIEWPORT_OVERLAY_CLASSES = ['graph-zoom-hud', 'graph-empty-state', 'graph-node-details'] as const
 
 /** True when the event path targets a text-entry field (text input/textarea/contenteditable). */
 export function isEditablePath(path: EventTarget[]): boolean {
@@ -52,6 +54,19 @@ export function isInteractivePath(path: EventTarget[]): boolean {
       return false
     }
     return entry.isContentEditable || entry.dataset?.graphEdit === 'ignore'
+  })
+}
+
+/**
+ * True when the event path crosses a floating viewport overlay (zoom HUD,
+ * empty-state card, or node-details popover) rather than canvas content.
+ */
+export function isViewportOverlayPath(path: EventTarget[]): boolean {
+  return path.some((entry) => {
+    if (typeof HTMLElement === 'undefined' || !(entry instanceof HTMLElement)) {
+      return false
+    }
+    return VIEWPORT_OVERLAY_CLASSES.some((className) => entry.classList?.contains(className))
   })
 }
 

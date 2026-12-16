@@ -26,6 +26,8 @@ export interface GraphSelectionControllerOptions {
   labels?: ResolvedEditorLabels
   itemLabel?: string
   itemsLabel?: string
+  coarsePointer?: boolean
+  onBeforeEnterConnectMode?: () => void
   onSelectionChange?: (selection: GraphSelection | undefined) => void
   onSelectionStatus?: (message: string) => void
   onStatus?: (message: string, options?: { transient?: boolean }) => void
@@ -45,6 +47,8 @@ export class GraphSelectionController {
   private readonly buttons: GraphSelectionButtons
   private readonly history: GraphHistory
   private readonly labels: ResolvedEditorLabels
+  private readonly coarsePointer: boolean
+  private readonly onBeforeEnterConnectMode: () => void
   private readonly onSelectionChange: (selection: GraphSelection | undefined) => void
   private readonly onSelectionStatus: (message: string) => void
   private readonly onStatus: (message: string, options?: { transient?: boolean }) => void
@@ -59,9 +63,15 @@ export class GraphSelectionController {
       item: options.itemLabel,
       items: options.itemsLabel,
     })
+    this.coarsePointer = options.coarsePointer ?? false
+    this.onBeforeEnterConnectMode = options.onBeforeEnterConnectMode ?? (() => {})
     this.onSelectionChange = options.onSelectionChange ?? (() => {})
     this.onSelectionStatus = options.onSelectionStatus ?? (() => {})
     this.onStatus = options.onStatus ?? (() => {})
+  }
+
+  get isConnectMode(): boolean {
+    return this.connectMode
   }
 
   get selectionType(): GraphSelection['type'] | undefined {
@@ -158,28 +168,40 @@ export class GraphSelectionController {
 
   toggleConnectMode(): void {
     if (this.connectMode) {
-      this.exitConnectMode()
-      this.onStatus('Connect mode canceled.')
+      this.cancelConnectMode()
       return
     }
     if (this.selection?.type !== 'node') {
-      this.onStatus(`Select a ${this.labels.item} first to start connecting.`)
+      this.onStatus(`Select a ${this.labels.item} first to start connecting.`, { transient: true })
       return
     }
     const sourceId = this.selectedNodeId
     if (!sourceId) {
-      this.onStatus(`Select a single ${this.labels.item} to connect.`)
+      this.onStatus(`Select a single ${this.labels.item} to connect.`, { transient: true })
       return
     }
+    this.onBeforeEnterConnectMode()
     this.connectMode = true
     this.connectSourceId = sourceId
     this.updateConnectModeStatus()
   }
 
   startConnectMode(sourceId: string): void {
+    this.onBeforeEnterConnectMode()
     this.connectMode = true
     this.connectSourceId = sourceId
     this.updateConnectModeStatus()
+  }
+
+  cancelConnectMode(options: { silent?: boolean } = {}): boolean {
+    if (!this.connectMode) {
+      return false
+    }
+    this.exitConnectMode(options)
+    if (!options.silent) {
+      this.onStatus('Connect mode canceled.', { transient: true })
+    }
+    return true
   }
 
   editSelection(): void {
@@ -323,7 +345,8 @@ export class GraphSelectionController {
     }
 
     if (edge) {
-      this.onStatus(`Tap a ${this.labels.item} or an empty area to connect.`)
+      const verb = this.coarsePointer ? 'Tap' : 'Click'
+      this.onStatus(`${verb} a ${this.labels.item} or an empty area to connect.`)
       return
     }
 
@@ -354,7 +377,10 @@ export class GraphSelectionController {
     if (!this.connectSourceId) {
       this.connectSourceId = node.id
       this.selectNode(node.id)
-      this.onStatus(`Source selected. Tap a target ${this.labels.item} or empty area.`)
+      const message = this.coarsePointer
+        ? `Source selected. Tap a target ${this.labels.item} or empty area.`
+        : `Source selected. Click a target ${this.labels.item} or empty area. Press Esc to cancel.`
+      this.onStatus(message)
       return
     }
 
@@ -373,10 +399,10 @@ export class GraphSelectionController {
     this.render()
   }
 
-  private exitConnectMode(): void {
+  private exitConnectMode(options: { silent?: boolean } = {}): void {
     this.connectMode = false
     this.connectSourceId = undefined
-    this.updateConnectModeStatus()
+    this.updateConnectModeStatus(options)
   }
 
   private setSelection(selection: GraphSelection | undefined): void {
@@ -393,8 +419,11 @@ export class GraphSelectionController {
       ? selection.ids[0]
       : undefined
     const { item, items, itemCapitalized } = this.labels
-    this.buttons.connect.disabled = false
-    this.buttons.connect.title = singleNodeId ? 'Connect (C)' : `Select a ${item}, then connect (C)`
+    const isEmpty = this.graph.nodes.length === 0
+    this.buttons.connect.disabled = isEmpty
+    this.buttons.connect.title = isEmpty
+      ? `Add a ${item} first to connect`
+      : singleNodeId ? 'Connect (C)' : `Select a ${item}, then connect (C)`
     this.buttons.edit.disabled = selectedIds.size !== 1
     this.buttons.delete.disabled = selectedIds.size === 0 && selection?.type !== 'edge'
     const deleteLabel = selection?.type === 'edge'
@@ -420,18 +449,25 @@ export class GraphSelectionController {
     this.onSelectionChange(selection)
   }
 
-  private updateConnectModeStatus(): void {
+  private updateConnectModeStatus(options: { silent?: boolean } = {}): void {
     this.buttons.connect.setAttribute('aria-pressed', String(this.connectMode))
     this.buttons.connect.classList.toggle('btn-primary', this.connectMode)
     this.buttons.connect.classList.toggle('btn-outline-primary', !this.connectMode)
     // Expose connect mode on the container so touch layouts can reveal the
     // (otherwise non-interactive) endpoints only while connecting.
     this.container.classList.toggle('graph-connect-mode', this.connectMode)
-    this.onStatus(this.connectMode
-      ? this.connectSourceId
-        ? `Tap a target ${this.labels.item} or empty area.`
-        : `Tap a source ${this.labels.item} to begin connecting.`
-      : '')
+    if (this.connectMode) {
+      const message = this.coarsePointer
+        ? this.connectSourceId
+          ? `Tap a target ${this.labels.item} or empty area.`
+          : `Tap a source ${this.labels.item} to begin connecting.`
+        : this.connectSourceId
+          ? `Click a target ${this.labels.item} or empty area. Press Esc to cancel.`
+          : `Click a source ${this.labels.item} to begin connecting. Press Esc to cancel.`
+      this.onStatus(message)
+    } else if (!options.silent) {
+      this.onStatus('')
+    }
   }
 
   private render(): void {
