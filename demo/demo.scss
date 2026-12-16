@@ -3,43 +3,96 @@
    'elkgraph/styles.css'. */
 
 .github-ribbon {
-    position: fixed;
-    top: 0;
-    right: 0;
-    z-index: 1031;
-    width: 149px;
-    height: 149px;
-    overflow: hidden;
-    pointer-events: none;
+    display: none;
 }
 
-.github-ribbon span {
-    position: absolute;
-    top: 38px;
-    right: -42px;
-    transform: rotate(45deg);
-    background: #121621;
-    color: #fff;
-    padding: 4px 48px;
-    font-size: 12px;
-    font-weight: 600;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, .3);
-    pointer-events: auto;
-}
+@media (min-width: 768px) and (min-height: 481px), (min-width: 768px) and (orientation: portrait) {
+    .github-ribbon {
+        display: block;
+        position: absolute;
+        top: 0;
+        right: 0;
+        z-index: 1031;
+        width: 156px;
+        height: 156px;
+        overflow: hidden;
+        pointer-events: none;
+        text-decoration: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
 
-@media (min-width: 768px) {
-    #graph-editor .graph-toolbar,
+    .github-ribbon:focus-visible {
+        outline: none;
+    }
+
+    .github-ribbon span {
+        position: absolute;
+        top: 43px;
+        right: -52px;
+        width: 220px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform: rotate(45deg);
+        background-color: #121621;
+        background-image: linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.09) 0%,
+            rgba(255, 255, 255, 0) 45%,
+            rgba(0, 0, 0, 0.22) 100%
+        );
+        color: #fff;
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        text-align: center;
+        text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.55);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.42);
+        pointer-events: auto;
+        transition: background-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .github-ribbon span::before {
+        content: "";
+        position: absolute;
+        inset: 3px 0;
+        border-top: 1px dotted rgba(255, 255, 255, 0.7);
+        border-bottom: 1px dotted rgba(255, 255, 255, 0.7);
+        pointer-events: none;
+    }
+
+    .github-ribbon:hover span {
+        background-color: #1e2538;
+        box-shadow: 0 3px 7px rgba(0, 0, 0, 0.5);
+    }
+
+    .github-ribbon:focus-visible span {
+        outline: 2px solid #0d6efd;
+        outline-offset: 2px;
+    }
+
+    #graph-editor .graph-toolbar {
+        padding-right: 136px;
+    }
+
     #graph-editor .graph-status-row {
         padding-right: 112px;
     }
+}
 
+@media (min-width: 768px) and (min-height: 481px) and (hover: hover) and (pointer: fine), (min-width: 768px) and (orientation: portrait) and (hover: hover) and (pointer: fine) {
     #graph-editor .graph-shortcuts {
         top: 9rem;
         max-height: calc(100% - 10rem);
     }
 }
 
-@media (max-width: 767.98px) {
+@media print {
     .github-ribbon {
         display: none;
     }
@@ -88,6 +141,7 @@ graph-node.task-mode.task-complete .graph-node-label {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .github-ribbon span,
     graph-node.task-mode {
         transition: none;
     }
@@ -98,6 +152,32 @@ graph-node.task-mode.task-complete .graph-node-label {
     body {
         background-color: #212529;
         color: #f8f9fa;
+    }
+
+    .github-ribbon span {
+        background-color: #3d444d;
+        background-image: linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.08) 0%,
+            rgba(255, 255, 255, 0) 45%,
+            rgba(0, 0, 0, 0.28) 100%
+        );
+        color: #f8f9fa;
+        text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+    }
+
+    .github-ribbon span::before {
+        border-top-color: rgba(255, 255, 255, 0.65);
+        border-bottom-color: rgba(255, 255, 255, 0.65);
+    }
+
+    .github-ribbon:hover span {
+        background-color: #4b545f;
+    }
+
+    .github-ribbon:focus-visible span {
+        outline-color: #0dcaf0;
     }
 
     graph-node.task-mode .task-checkbox {
@@ -199,6 +279,20 @@ graph-node.task-mode.task-complete .graph-node-label {
 }
 
 @media (prefers-contrast: more) {
+    .github-ribbon span {
+        border-top: 1px solid rgba(255, 255, 255, 0.5);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+    }
+
+    .github-ribbon span::before {
+        border-top-color: #fff;
+        border-bottom-color: #fff;
+    }
+
+    .github-ribbon:focus-visible span {
+        outline-width: 3px;
+    }
+
     .task-markdown-source,
     .task-markdown-preview {
         border-width: 2px;
