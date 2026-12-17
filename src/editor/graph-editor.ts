@@ -213,7 +213,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         delete: this.elements.deleteSelectedButton,
         insert: this.elements.insertSelectedButton,
       },
-      onSelectionChange: () => this.syncSelectionBar(),
+      onSelectionChange: () => this.syncAddNodeButton(),
       onSelectionStatus: (message) => this.setSelectionStatus(message),
       onStatus: (message, statusOptions) => this.setStatus(message, statusOptions),
     })
@@ -382,7 +382,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       this.selection.deleteSelection()
       this.focusAddNode()
     }, { signal })
-    this.elements.insertSelectedButton.addEventListener('click', () => {
+    this.elements.insertSelectedButton?.addEventListener('click', () => {
       this.selection.insertSelectedEdge()
       this.focusAddNode()
     }, { signal })
@@ -685,11 +685,25 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
 
   private syncAddNodeButton(): void {
     const { addNodeButton } = this.elements
+    const isEdgeSelected = this.selection.selectionType === 'edge'
     addNodeButton.classList.toggle('active', this.pendingAddNode)
     addNodeButton.setAttribute('aria-pressed', String(this.pendingAddNode))
-    addNodeButton.title = this.pendingAddNode
-      ? this.coarsePointer ? `Cancel adding ${this.labels.item}` : `Cancel add ${this.labels.item} (Esc)`
-      : this.coarsePointer ? `Add ${this.labels.item}` : `Add ${this.labels.item} (N)`
+    if (this.pendingAddNode) {
+      addNodeButton.title = this.coarsePointer
+        ? `Cancel adding ${this.labels.item}`
+        : `Cancel add ${this.labels.item} (Esc)`
+      addNodeButton.setAttribute('aria-label', `Cancel adding ${this.labels.item}`)
+    } else if (isEdgeSelected) {
+      addNodeButton.title = this.coarsePointer
+        ? `Insert ${this.labels.item} on selected edge`
+        : `Insert ${this.labels.item} on selected edge (N)`
+      addNodeButton.setAttribute('aria-label', `Insert ${this.labels.item} on selected edge`)
+    } else {
+      addNodeButton.title = this.coarsePointer
+        ? `Add ${this.labels.item}`
+        : `Add ${this.labels.item} (N)`
+      addNodeButton.setAttribute('aria-label', `Add ${this.labels.item}`)
+    }
     this.syncSelectionBar()
   }
 
