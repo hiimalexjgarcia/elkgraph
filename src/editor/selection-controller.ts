@@ -14,7 +14,7 @@ export interface GraphSelectionButtons {
   connect: HTMLButtonElement
   edit: HTMLButtonElement
   delete: HTMLButtonElement
-  insert: HTMLButtonElement
+  insert?: HTMLButtonElement | null
 }
 
 export interface GraphSelectionControllerOptions {
@@ -433,7 +433,9 @@ export class GraphSelectionController {
         : `Delete selected ${item} (Delete)`
     this.buttons.delete.title = deleteLabel
     this.buttons.delete.setAttribute('aria-label', deleteLabel)
-    this.buttons.insert.disabled = selection?.type !== 'edge'
+    if (this.buttons.insert) {
+      this.buttons.insert.disabled = selection?.type !== 'edge'
+    }
     if (selection?.type === 'node') {
       if (selection.ids.length === 1) {
         const node = this.graph.nodes.find((n) => n.id === selection.ids[0])

@@ -89,7 +89,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <button id="${id('close-shortcuts')}" data-graph-role="close-shortcuts" type="button" class="btn-close btn-close-sm" aria-label="Close shortcuts"></button>
         </div>
         <ul class="graph-shortcuts__list">
-          <li><kbd>N</kbd> Add ${item}</li>
+          <li><kbd>N</kbd> Add ${item} (or insert on selected edge)</li>
           <li><kbd>Delete</kbd> Delete selection</li>
           <li><kbd>E</kbd> Edit selected ${item}</li>
           <li><kbd>C</kbd> Connect mode</li>
@@ -240,9 +240,6 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         </button>
         <button id="${id('edit-selected')}" data-graph-role="edit-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Edit selected ${item}" aria-keyshortcuts="E" title="Edit selected ${item} (E)" disabled>
           <i class="bi bi-pencil" aria-hidden="true"></i>
-        </button>
-        <button id="${id('insert-node-selected')}" data-graph-role="insert-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Insert ${item}" title="Insert ${item} between connected ${items}" disabled>
-          <i class="bi bi-diagram-2" aria-hidden="true"></i>
         </button>
         <button id="${id('delete-selected')}" data-graph-role="delete-selected" class="btn btn-sm btn-outline-danger" type="button" aria-label="Delete selected ${item}" aria-keyshortcuts="Delete" title="Delete selected ${item} (Delete)" disabled>
           <i class="bi bi-trash" aria-hidden="true"></i>

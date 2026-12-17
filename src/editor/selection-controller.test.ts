@@ -6,7 +6,12 @@ import { GraphSelectionController, type GraphSelectionButtons } from './selectio
 
 function createHarness(
   graph: Graph,
-  options: { itemLabel?: string; coarsePointer?: boolean; onBeforeEnterConnectMode?: () => void } = {},
+  options: {
+    itemLabel?: string
+    coarsePointer?: boolean
+    includeInsertButton?: boolean
+    onBeforeEnterConnectMode?: () => void
+  } = {},
 ) {
   const container = {
     querySelectorAll: () => [],
@@ -23,7 +28,7 @@ function createHarness(
     connect: { disabled: false, title: '', setAttribute: () => {}, classList: { toggle: () => false } },
     edit: { disabled: false },
     delete: { disabled: false, title: '', setAttribute: () => {} },
-    insert: { disabled: false },
+    insert: options.includeInsertButton === false ? null : { disabled: false },
   } as unknown as GraphSelectionButtons
 
   const history = new GraphHistory(graph)
@@ -91,7 +96,7 @@ describe('GraphSelectionController', () => {
     expect(graph.edges).toHaveLength(2)
   })
 
-  it('inserts a new node onto an edge and honors itemLabel', () => {
+  it('inserts a new node onto an edge and honors itemLabel even without a toolbar insert button', () => {
     const graph = new Graph(
       [
         { id: 'a', label: 'A' },
@@ -99,7 +104,10 @@ describe('GraphSelectionController', () => {
       ],
       [{ id: 'ab', sourceNodeId: 'a', targetNodeId: 'b' }],
     )
-    const { controller, history, onStatus } = createHarness(graph, { itemLabel: 'task' })
+    const { controller, history, onStatus } = createHarness(graph, {
+      itemLabel: 'task',
+      includeInsertButton: false,
+    })
 
     controller.selectEdge('ab')
     controller.insertSelectedEdge()

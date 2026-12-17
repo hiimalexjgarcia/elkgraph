@@ -36,7 +36,7 @@ export interface EditorElements {
   connectModeButton: HTMLButtonElement
   editSelectedButton: HTMLButtonElement
   deleteSelectedButton: HTMLButtonElement
-  insertSelectedButton: HTMLButtonElement
+  insertSelectedButton: HTMLButtonElement | null
   zoomInButton: HTMLButtonElement
   zoomOutButton: HTMLButtonElement
   fitGraphButton: HTMLButtonElement
@@ -83,7 +83,7 @@ export function resolveEditorElements(root: HTMLElement): EditorElements {
     connectModeButton: requireEditorElement(root, 'connect-mode', 'connect-mode'),
     editSelectedButton: requireEditorElement(root, 'edit-selected', 'edit-selected'),
     deleteSelectedButton: requireEditorElement(root, 'delete-selected', 'delete-selected'),
-    insertSelectedButton: requireEditorElement(root, 'insert-selected', 'insert-node-selected'),
+    insertSelectedButton: queryEditorElement(root, 'insert-selected', 'insert-node-selected'),
     zoomInButton: requireEditorElement(root, 'zoom-in', 'zoom-in'),
     zoomOutButton: requireEditorElement(root, 'zoom-out', 'zoom-out'),
     fitGraphButton: requireEditorElement(root, 'fit-graph', 'fit-graph'),

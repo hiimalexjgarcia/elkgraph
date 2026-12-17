@@ -85,16 +85,19 @@ describe('createGraphEditorMarkup', () => {
     expect(html).toContain('id="graph-canvas"')
     expect(html).toContain('id="add-node"')
     expect(html).toContain('id="zoom-level"')
+    expect(html).not.toContain('id="insert-node-selected"')
     expect(html.match(/class="graph-toolbar__divider/g)).toHaveLength(2)
   })
 
   it('groups related toolbar controls from graph editing to layout and utilities', () => {
     const html = createGraphEditorMarkup()
+    expect(html).not.toContain('id="insert-node-selected"')
+    expect(html).toContain('data-selection-action="insert"')
+    expect(html).toContain('Add node (or insert on selected edge)')
     const markers = [
       'id="add-node"',
       'id="connect-mode"',
       'id="edit-selected"',
-      'id="insert-node-selected"',
       'id="delete-selected"',
       'id="graph-history"',
       'graph-toolbar__divider--history',
