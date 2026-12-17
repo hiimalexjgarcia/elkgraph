@@ -366,6 +366,10 @@
         content: none !important;
     }
 
+    .graph-editor--has-selection-bar .graph-toolbar__divider--history {
+        display: none;
+    }
+
     .graph-editor--has-selection-bar .graph-status-row--has-undo {
         padding-right: 1rem;
     }

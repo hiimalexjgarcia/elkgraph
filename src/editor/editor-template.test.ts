@@ -85,5 +85,35 @@ describe('createGraphEditorMarkup', () => {
     expect(html).toContain('id="graph-canvas"')
     expect(html).toContain('id="add-node"')
     expect(html).toContain('id="zoom-level"')
+    expect(html.match(/class="graph-toolbar__divider/g)).toHaveLength(2)
+  })
+
+  it('groups related toolbar controls from graph editing to layout and utilities', () => {
+    const html = createGraphEditorMarkup()
+    const markers = [
+      'id="add-node"',
+      'id="connect-mode"',
+      'id="edit-selected"',
+      'id="insert-node-selected"',
+      'id="delete-selected"',
+      'id="graph-history"',
+      'graph-toolbar__divider--history',
+      'id="layout-direction"',
+      'id="layout-algorithm"',
+      'id="export-graph"',
+      'id="show-graph"',
+      'id="toggle-shortcuts"',
+    ]
+
+    const indices = markers.map((marker) => {
+      const idx = html.indexOf(marker)
+      expect(idx).toBeGreaterThan(-1)
+      return idx
+    })
+
+    for (let i = 1; i < indices.length; i++) {
+      expect(indices[i]).toBeGreaterThan(indices[i - 1])
+    }
+    expect(html.match(/class="graph-toolbar__divider/g)).toHaveLength(3)
   })
 })

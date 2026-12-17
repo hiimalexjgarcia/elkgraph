@@ -70,6 +70,12 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         </button>`
     : ''
 
+  const utilityControls = `${importExportToolbar}${shortcutsToggleButton}`
+  const utilityToolbarSection = utilityControls
+    ? `
+        <span class="graph-toolbar__divider" aria-hidden="true"></span>${utilityControls}`
+    : ''
+
   const shortcutsJsonEntry = includeImportExport
     ? `
           <li><kbd>G</kbd> Export / import ${graphLower} JSON</li>`
@@ -229,6 +235,19 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         <button id="${id('add-node')}" data-graph-role="add-node" class="btn btn-sm btn-primary graph-add-node" type="button" aria-label="Add ${item}" aria-keyshortcuts="N" title="Add ${item} (N)">
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
         </button>
+        <button id="${id('connect-mode')}" data-graph-role="connect-mode" class="btn btn-sm btn-outline-primary" type="button" aria-pressed="false" aria-label="Connect ${items}" aria-keyshortcuts="C" title="Select a ${item}, then connect (C)">
+          <i class="bi bi-link-45deg" aria-hidden="true"></i>
+        </button>
+        <button id="${id('edit-selected')}" data-graph-role="edit-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Edit selected ${item}" aria-keyshortcuts="E" title="Edit selected ${item} (E)" disabled>
+          <i class="bi bi-pencil" aria-hidden="true"></i>
+        </button>
+        <button id="${id('insert-node-selected')}" data-graph-role="insert-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Insert ${item}" title="Insert ${item} between connected ${items}" disabled>
+          <i class="bi bi-diagram-2" aria-hidden="true"></i>
+        </button>
+        <button id="${id('delete-selected')}" data-graph-role="delete-selected" class="btn btn-sm btn-outline-danger" type="button" aria-label="Delete selected ${item}" aria-keyshortcuts="Delete" title="Delete selected ${item} (Delete)" disabled>
+          <i class="bi bi-trash" aria-hidden="true"></i>
+        </button>
+        <span class="graph-toolbar__divider" aria-hidden="true"></span>
         <div id="${id('graph-history')}" data-graph-role="history" class="btn-group graph-history" role="group" aria-label="Undo and redo">
           <button id="${id('undo-last')}" data-graph-role="undo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)" disabled>
             <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
@@ -237,8 +256,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
             <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
           </button>
         </div>
-        <span class="graph-toolbar__divider" aria-hidden="true"></span>${importExportToolbar}${shortcutsToggleButton}
-        <span class="graph-toolbar__divider" aria-hidden="true"></span>
+        <span class="graph-toolbar__divider graph-toolbar__divider--history" aria-hidden="true"></span>
 
         <label class="d-inline-flex align-items-center gap-2 small text-secondary" for="${id('layout-direction')}" title="Layout direction">
           <i id="${id('layout-direction-icon')}" data-graph-role="layout-direction-icon" class="bi bi-arrow-down" aria-hidden="true"></i>
@@ -259,20 +277,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
             <option value="mrtree">Tree</option>
             <option value="box">Box</option>
           </select>
-        </label>
-        <span class="graph-toolbar__divider" aria-hidden="true"></span>
-        <button id="${id('connect-mode')}" data-graph-role="connect-mode" class="btn btn-sm btn-outline-primary" type="button" aria-pressed="false" aria-label="Connect ${items}" aria-keyshortcuts="C" title="Select a ${item}, then connect (C)">
-          <i class="bi bi-link-45deg" aria-hidden="true"></i>
-        </button>
-        <button id="${id('edit-selected')}" data-graph-role="edit-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Edit selected ${item}" aria-keyshortcuts="E" title="Edit selected ${item} (E)" disabled>
-          <i class="bi bi-pencil" aria-hidden="true"></i>
-        </button>
-        <button id="${id('delete-selected')}" data-graph-role="delete-selected" class="btn btn-sm btn-outline-danger" type="button" aria-label="Delete selected ${item}" aria-keyshortcuts="Delete" title="Delete selected ${item} (Delete)" disabled>
-          <i class="bi bi-trash" aria-hidden="true"></i>
-        </button>
-        <button id="${id('insert-node-selected')}" data-graph-role="insert-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Insert ${item}" title="Insert ${item} between connected ${items}" disabled>
-          <i class="bi bi-diagram-2" aria-hidden="true"></i>
-        </button>
+        </label>${utilityToolbarSection}
       </div>
       <div class="graph-status-row">
         <span id="${id('graph-action-status')}" data-graph-role="action-status" class="small text-secondary graph-action-status" role="status" aria-live="polite"></span>
