@@ -178,6 +178,8 @@ describe('GraphSelectionController', () => {
     })
     touch.controller.selectNode('x')
     touch.controller.toggleConnectMode()
-    expect(touch.onStatus).toHaveBeenLastCalledWith('Tap a target task or empty area.')
+    expect(touch.onStatus).toHaveBeenLastCalledWith(
+      'Tap a target task, or drag from a source dot to connect.',
+    )
   })
 })

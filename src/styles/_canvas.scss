@@ -277,18 +277,32 @@ graph-node,
 }
 
 @media (pointer: coarse) {
-    /* Endpoints are visual-only on touch (pointer-events: none) so the node
-       body stays fully grabbable for dragging and double-tap; connecting uses
-       the dedicated Connect mode. Hide the dots by default so they do not read
-       as draggable handles, and reveal them only while Connect mode is active
-       as a cue for where connections attach. */
+    /* Keep endpoints non-interactive during normal touch interactions so node
+       dragging owns the node body. In Connect mode (tap-tap flow), expose them
+       as drag handles too, with a >=44px invisible hit area over the 20px dot.
+       Tap-tap remains available because taps on node bodies still work. */
     .graph-endpoint {
+        width: 20px;
+        height: 20px;
         opacity: 0;
         pointer-events: none;
+        touch-action: none;
     }
 
-    .graph-connect-mode .graph-endpoint {
-        opacity: 0.5;
+    .graph-endpoint::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 44px;
+        height: 44px;
+        transform: translate(-50%, -50%);
+    }
+
+    .graph-connect-mode .graph-endpoint,
+    graph-node.graph-node-connecting .graph-endpoint {
+        opacity: 0.85;
+        pointer-events: auto;
     }
 
     .graph-edges path.graph-edge-line {
