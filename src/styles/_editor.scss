@@ -180,10 +180,11 @@
     opacity: 0.35;
 }
 
-/* Floating canvas zoom HUD (bottom-right of viewport) */
+/* Floating canvas zoom HUD (bottom-left of viewport; top-left on narrow
+   screens so it clears bottom overlays and third-party badges). */
 .graph-zoom-hud {
     position: absolute;
-    right: 0.75rem;
+    left: 0.75rem;
     bottom: 0.75rem;
     z-index: 1020;
     display: inline-flex;
@@ -222,9 +223,18 @@
         min-width: 44px;
         min-height: 44px;
     }
+}
 
+@media (pointer: coarse) and (min-width: 768px) {
     .graph-editor:has(.graph-selection-bar:not([hidden])) .graph-zoom-hud {
         bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    }
+}
+
+@media (max-width: 767px) {
+    .graph-zoom-hud {
+        top: 0.75rem;
+        bottom: auto;
     }
 }
 
