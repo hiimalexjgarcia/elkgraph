@@ -1,5 +1,7 @@
 # elkgraph
 
+[![Netlify Status](https://api.netlify.com/api/v1/badges/f9eda8fb-8119-4eec-9132-e8a583361cf9/deploy-status)](https://app.netlify.com/projects/effervescent-pudding-8c590f/deploys)
+
 ![Demo screenshot](docs/screenshot.png)
 
 A reusable TypeScript library for laying out directed graphs with [ELK](https://eclipse.dev/elk/) and rendering them as interactive SVG/DOM scenes. Edge creation and connection handling are inspired by [jsPlumb](https://jsplumbtoolkit.com/).
