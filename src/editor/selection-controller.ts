@@ -461,8 +461,8 @@ export class GraphSelectionController {
     if (this.connectMode) {
       const message = this.coarsePointer
         ? this.connectSourceId
-          ? `Tap a target ${this.labels.item} or empty area.`
-          : `Tap a source ${this.labels.item} to begin connecting.`
+          ? `Tap a target ${this.labels.item}, or drag from a source dot to connect.`
+          : `Tap a source ${this.labels.item}, or drag from its dot to a target.`
         : this.connectSourceId
           ? `Click a target ${this.labels.item} or empty area. Press Esc to cancel.`
           : `Click a source ${this.labels.item} to begin connecting. Press Esc to cancel.`
