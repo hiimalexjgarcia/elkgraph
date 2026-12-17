@@ -5,7 +5,7 @@ import type {
   NodeDecorationContext,
   NodeDetailsContent,
 } from 'elkgraph'
-import { isNodeCompleted, isTaskReady, type TaskNode } from './task-graph'
+import { isNodeCompleted, isTaskReady, setTaskCompletion, type TaskNode } from './task-graph'
 
 const checkboxClass = 'task-checkbox'
 const checkboxHitClass = 'task-checkbox-hit'
@@ -43,6 +43,19 @@ export function formatTaskUnlockAnnouncement(
   return undefined
 }
 
+/** Build an announcement when unchecking a task also unchecks completed dependent tasks. */
+export function formatTaskUncheckAnnouncement(
+  uncheckedDependents: readonly TaskNode[],
+): string | undefined {
+  if (uncheckedDependents.length === 1) {
+    return `Also unchecked "${uncheckedDependents[0].label}".`
+  }
+  if (uncheckedDependents.length > 1) {
+    return `Also unchecked ${uncheckedDependents.length} dependent tasks.`
+  }
+  return undefined
+}
+
 function ensureCheckbox(
   element: GraphNodeElement,
   context: NodeDecorationContext<TaskNode>,
@@ -76,13 +89,19 @@ function ensureCheckbox(
         .filter((candidate) => !isTaskReady(context.graph, candidate.id))
         .map((candidate) => candidate.id),
     )
+    let uncheckedDependents: TaskNode[] = []
     context.recordHistory('Toggle task completion', 'Completion restored.', () => {
-      node.completed = completed
+      uncheckedDependents = setTaskCompletion(context.graph, node.id, completed)
     })
-    // Readiness of every dependent task can change, so re-sync every node.
+    // Readiness and completion of dependent tasks can change, so re-sync every node.
     context.refreshNodes()
     if (completed) {
       const announcement = formatTaskUnlockAnnouncement(context.graph, previouslyBlockedIds)
+      if (announcement) {
+        context.setStatus(announcement, { transient: true })
+      }
+    } else {
+      const announcement = formatTaskUncheckAnnouncement(uncheckedDependents)
       if (announcement) {
         context.setStatus(announcement, { transient: true })
       }

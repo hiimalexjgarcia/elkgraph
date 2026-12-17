@@ -37,6 +37,66 @@ export function isTaskReady(graph: Graph, taskId: string): boolean {
 }
 
 /**
+ * Return the IDs of all tasks that transitively depend on `taskId`
+ * (every reachable successor, excluding `taskId` itself).
+ */
+export function getDependentTaskIds(graph: Graph, taskId: string): string[] {
+  const visited = new Set<string>([taskId])
+  const dependents: string[] = []
+  const queue: string[] = [taskId]
+
+  while (queue.length > 0) {
+    const currentId = queue.shift()!
+    for (const successorId of graph.getSuccessorIds(currentId)) {
+      if (visited.has(successorId)) {
+        continue
+      }
+      visited.add(successorId)
+      dependents.push(successorId)
+      queue.push(successorId)
+    }
+  }
+
+  return dependents
+}
+
+/**
+ * Set a task's completion state. When marking a task incomplete (`false`),
+ * every task that transitively depends on it is also marked incomplete.
+ * Returns the dependent tasks whose completion changed from `true` to `false`.
+ */
+export function setTaskCompletion(
+  graph: Graph<TaskNode>,
+  taskId: string,
+  completed: boolean,
+): TaskNode[] {
+  const node = graph.getNode(taskId)
+  if (!node) {
+    return []
+  }
+
+  node.completed = completed
+  if (completed) {
+    return []
+  }
+
+  const uncheckedDependents: TaskNode[] = []
+  for (const dependentId of getDependentTaskIds(graph, taskId)) {
+    const dependent = graph.getNode(dependentId)
+    if (!dependent) {
+      continue
+    }
+    if (isNodeCompleted(dependent)) {
+      dependent.completed = false
+      uncheckedDependents.push(dependent)
+    } else {
+      dependent.completed = false
+    }
+  }
+  return uncheckedDependents
+}
+
+/**
  * Graph variant for the demo that gives every node a completion flag and
  * task-like labels. The library `Graph` provides generic label/normalizer hooks.
  */

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { exportGraphJson, GraphHistory, parseGraphJson } from 'elkgraph'
-import { isNodeCompleted, isTaskReady, TaskGraph, type TaskNode } from './task-graph'
-import { createTaskModeOptions, formatTaskProgress, formatTaskUnlockAnnouncement } from './task-mode'
+import {
+  getDependentTaskIds,
+  isNodeCompleted,
+  isTaskReady,
+  setTaskCompletion,
+  TaskGraph,
+  type TaskNode,
+} from './task-graph'
+import {
+  createTaskModeOptions,
+  formatTaskProgress,
+  formatTaskUncheckAnnouncement,
+  formatTaskUnlockAnnouncement,
+} from './task-mode'
 
 function buildTaskGraph(): TaskGraph {
   return new TaskGraph(
@@ -179,5 +191,123 @@ describe('task mode progress and unlock announcements', () => {
 
     setCompleted(graph, 'd', true)
     expect(formatTaskUnlockAnnouncement(graph, new Set())).toBe('All 4 tasks complete!')
+  })
+
+  it('formats cascading uncheck announcements', () => {
+    expect(formatTaskUncheckAnnouncement([])).toBeUndefined()
+    expect(formatTaskUncheckAnnouncement([{ id: 'b', label: 'B', completed: false }])).toBe(
+      'Also unchecked "B".',
+    )
+    expect(
+      formatTaskUncheckAnnouncement([
+        { id: 'b', label: 'B', completed: false },
+        { id: 'c', label: 'C', completed: false },
+        { id: 'd', label: 'D', completed: false },
+      ]),
+    ).toBe('Also unchecked 3 dependent tasks.')
+  })
+})
+
+describe('cascading task uncheck', () => {
+  function buildExtendedTaskGraph(): TaskGraph {
+    return new TaskGraph(
+      [
+        { id: 'a', label: 'A', completed: true },
+        { id: 'b', label: 'B', completed: true },
+        { id: 'c', label: 'C', completed: true },
+        { id: 'd', label: 'D', completed: true },
+        { id: 'e', label: 'E', completed: true },
+        { id: 'x', label: 'X', completed: true },
+      ],
+      [
+        { id: 'ab', sourceNodeId: 'a', targetNodeId: 'b' },
+        { id: 'ac', sourceNodeId: 'a', targetNodeId: 'c' },
+        { id: 'bd', sourceNodeId: 'b', targetNodeId: 'd' },
+        { id: 'cd', sourceNodeId: 'c', targetNodeId: 'd' },
+        { id: 'de', sourceNodeId: 'd', targetNodeId: 'e' },
+      ],
+    )
+  }
+
+  it('collects all transitive dependents without duplicates and returns empty for leaves or unknown tasks', () => {
+    const graph = buildExtendedTaskGraph()
+
+    expect(getDependentTaskIds(graph, 'a')).toEqual(['b', 'c', 'd', 'e'])
+    expect(getDependentTaskIds(graph, 'b')).toEqual(['d', 'e'])
+    expect(getDependentTaskIds(graph, 'e')).toEqual([])
+    expect(getDependentTaskIds(graph, 'x')).toEqual([])
+    expect(getDependentTaskIds(graph, 'missing')).toEqual([])
+  })
+
+  it('unchecks all direct and indirect dependents while preserving unrelated and predecessor tasks', () => {
+    const graph = buildExtendedTaskGraph()
+
+    const unchecked = setTaskCompletion(graph, 'a', false)
+
+    expect(unchecked.map((node) => node.id)).toEqual(['b', 'c', 'd', 'e'])
+    expect(isNodeCompleted(graph.getNode('a')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('b')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('c')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('d')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('e')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('x')!)).toBe(true)
+  })
+
+  it('leaves unaffected predecessor and sibling branches completed', () => {
+    const graph = buildExtendedTaskGraph()
+
+    const unchecked = setTaskCompletion(graph, 'b', false)
+
+    expect(unchecked.map((node) => node.id)).toEqual(['d', 'e'])
+    expect(isNodeCompleted(graph.getNode('a')!)).toBe(true)
+    expect(isNodeCompleted(graph.getNode('b')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('c')!)).toBe(true)
+    expect(isNodeCompleted(graph.getNode('d')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('e')!)).toBe(false)
+  })
+
+  it('still unchecks deeper completed descendants behind an incomplete intermediate task', () => {
+    const graph = new TaskGraph(
+      [
+        { id: 'a', label: 'A', completed: true },
+        { id: 'b', label: 'B', completed: false },
+        { id: 'c', label: 'C', completed: true },
+      ],
+      [
+        { id: 'ab', sourceNodeId: 'a', targetNodeId: 'b' },
+        { id: 'bc', sourceNodeId: 'b', targetNodeId: 'c' },
+      ],
+    )
+
+    const unchecked = setTaskCompletion(graph, 'a', false)
+
+    expect(unchecked.map((node) => node.id)).toEqual(['c'])
+    expect(isNodeCompleted(graph.getNode('a')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('b')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('c')!)).toBe(false)
+  })
+
+  it('only marks the target task complete when checking and records atomic undo/redo', () => {
+    const graph = buildExtendedTaskGraph()
+    const history = new GraphHistory(graph)
+
+    history.record('Toggle task completion', 'Completion restored.', () => {
+      setTaskCompletion(graph, 'a', false)
+    })
+    expect(['a', 'b', 'c', 'd', 'e'].every((id) => !isNodeCompleted(graph.getNode(id)!))).toBe(true)
+
+    history.undo()
+    expect(['a', 'b', 'c', 'd', 'e'].every((id) => isNodeCompleted(graph.getNode(id)!))).toBe(true)
+
+    history.redo()
+    expect(['a', 'b', 'c', 'd', 'e'].every((id) => !isNodeCompleted(graph.getNode(id)!))).toBe(true)
+
+    const onCheck = setTaskCompletion(graph, 'a', true)
+    expect(onCheck).toEqual([])
+    expect(isNodeCompleted(graph.getNode('a')!)).toBe(true)
+    expect(isNodeCompleted(graph.getNode('b')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('c')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('d')!)).toBe(false)
+    expect(isNodeCompleted(graph.getNode('e')!)).toBe(false)
   })
 })
