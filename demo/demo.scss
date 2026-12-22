@@ -561,6 +561,11 @@ graph-node.task-mode.task-complete .graph-node-label {
     text-decoration-thickness: 1px;
 }
 
+.task-markdown-preview__progress {
+    color: #146c43;
+    font-weight: 500;
+}
+
 .task-markdown-preview__deps {
     font-style: italic;
     color: var(--bs-secondary-color, #6c757d);
@@ -582,6 +587,10 @@ graph-node.task-mode.task-complete .graph-node-label {
         background-color: #16191d;
         color: #f8f9fa;
         border-color: #495057;
+    }
+
+    .task-markdown-preview__progress {
+        color: #75b798;
     }
 
     .task-markdown-preview__deps {

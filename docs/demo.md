@@ -8,7 +8,7 @@ Tasks and dependencies support multi-level undo/redo (including task completion 
 
 You can export the task graph as a versioned JSON file (`task-graph.json`) from the toolbar or the JSON dialog (`G`), and import a graph from a `.json` file (toolbar, empty state, JSON dialog, or by dropping a file onto the canvas) or by pasting JSON directly into the dialog. Imported graphs preserve task completion flags, progress percentages, and node positions, validate against cycles and invalid references, and can be undone with `Ctrl/Cmd+Z`.
 
-You can also view the network as a topologically ordered GitHub-Flavored Markdown checklist from the toolbar Markdown button or by pressing `M`. The Markdown dialog lets you switch between raw Markdown source and a rendered checklist preview with each task's completion status and dependencies, copy the Markdown to the clipboard, or download it as `task-graph.md`.
+You can also view the network as a topologically ordered GitHub-Flavored Markdown checklist from the toolbar Markdown button or by pressing `M`. The Markdown dialog lets you switch between raw Markdown source and a rendered checklist preview with each task's completion status, active progress percentage (for partially completed ready tasks), and dependencies, copy the Markdown to the clipboard, or download it as `task-graph.md`.
 
 ## How the demo plugs into `elkgraph`
 
