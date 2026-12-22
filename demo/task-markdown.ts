@@ -1,11 +1,13 @@
 import type { Graph } from 'elkgraph'
-import { isNodeCompleted, type TaskNode } from './task-graph'
+import { getNodeProgress, isNodeCompleted, isTaskReady, type TaskNode } from './task-graph'
 
 /** Structured representation of a task item in topological Markdown output. */
 export interface TaskMarkdownItem {
   id: string
   label: string
   completed: boolean
+  /** Active completion percentage (100 when completed, 0..99 when active, 0 when blocked). */
+  progress: number
   dependencies: string[]
 }
 
@@ -121,10 +123,18 @@ export function buildTaskMarkdownItems(graph: Graph<TaskNode>): TaskMarkdownItem
       return formatInlineText(pred.label, pred.id)
     })
 
+    const completed = isNodeCompleted(node)
+    const progress = completed
+      ? 100
+      : isTaskReady(graph, node.id)
+        ? getNodeProgress(node)
+        : 0
+
     return {
       id: node.id,
       label: formatInlineText(node.label, node.id),
-      completed: isNodeCompleted(node),
+      completed,
+      progress,
       dependencies,
     }
   })
@@ -144,10 +154,13 @@ export function formatTaskGraphMarkdown(
 
   const lines = items.map((item) => {
     const check = item.completed ? 'x' : ' '
-    const suffix = item.dependencies.length > 0
+    const progressSuffix = !item.completed && item.progress > 0
+      ? ` (${item.progress}% complete)`
+      : ''
+    const depsSuffix = item.dependencies.length > 0
       ? ` *(depends on: ${item.dependencies.map(escapeMarkdownEmphasis).join(', ')})*`
       : ''
-    return `- [${check}] ${item.label}${suffix}`
+    return `- [${check}] ${item.label}${progressSuffix}${depsSuffix}`
   })
 
   return `# ${title}\n\n${lines.join('\n')}`

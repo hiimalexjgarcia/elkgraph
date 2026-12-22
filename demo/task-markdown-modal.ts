@@ -387,10 +387,12 @@ export class TaskMarkdownModal {
       checkbox.className = 'task-markdown-preview__checkbox'
       checkbox.disabled = true
       checkbox.checked = item.completed
-      checkbox.setAttribute(
-        'aria-label',
-        `${item.label} (${item.completed ? 'complete' : 'incomplete'})`,
-      )
+      const statusLabel = item.completed
+        ? 'complete'
+        : item.progress > 0
+          ? `${item.progress}% complete`
+          : 'incomplete'
+      checkbox.setAttribute('aria-label', `${item.label} (${statusLabel})`)
 
       const textWrap = document.createElement('span')
       textWrap.className = 'task-markdown-preview__text'
@@ -399,6 +401,13 @@ export class TaskMarkdownModal {
       labelSpan.className = 'task-markdown-preview__label'
       labelSpan.textContent = item.label
       textWrap.appendChild(labelSpan)
+
+      if (!item.completed && item.progress > 0) {
+        const progressSpan = document.createElement('span')
+        progressSpan.className = 'task-markdown-preview__progress'
+        progressSpan.textContent = ` (${item.progress}% complete)`
+        textWrap.appendChild(progressSpan)
+      }
 
       if (item.dependencies.length > 0) {
         const depsSpan = document.createElement('span')

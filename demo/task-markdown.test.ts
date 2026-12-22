@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sampleGraph } from './fixtures/sample-graph'
-import { TaskGraph } from './task-graph'
-import { formatTaskGraphMarkdown, sortTasksTopologically } from './task-markdown'
+import { setTaskCompletion, setTaskProgress, TaskGraph } from './task-graph'
+import { buildTaskMarkdownItems, formatTaskGraphMarkdown, sortTasksTopologically } from './task-markdown'
 
 describe('sortTasksTopologically', () => {
   it('returns an empty array for an empty graph', () => {
@@ -157,14 +157,81 @@ describe('formatTaskGraphMarkdown', () => {
       [{ id: 'e1', sourceNodeId: 't1', targetNodeId: 't2' }],
     )
 
-    graph.getNode('t1')!.completed = false
-    graph.getNode('t2')!.completed = true
+    setTaskCompletion(graph, 't1', false)
+    setTaskCompletion(graph, 't2', true)
 
     expect(formatTaskGraphMarkdown(graph)).toBe([
       '# Task graph',
       '',
       '- [ ] Draft',
       '- [x] Review *(depends on: Draft)*',
+    ].join('\n'))
+  })
+
+  it('includes completion percentage for partially completed active tasks only', () => {
+    const graph = new TaskGraph(
+      [
+        { id: 'done', label: 'Plan', completed: true, progress: 100 },
+        { id: 'active0', label: 'Unstarted', completed: false, progress: 0 },
+        { id: 'active50', label: 'Write spec', completed: false, progress: 50 },
+        { id: 'solo', label: 'Standalone', completed: false, progress: 35 },
+        { id: 'blocked', label: 'Build app', completed: false, progress: 40 },
+      ],
+      [
+        { id: 'e1', sourceNodeId: 'done', targetNodeId: 'active50' },
+        { id: 'e2', sourceNodeId: 'active50', targetNodeId: 'blocked' },
+      ],
+    )
+
+    expect(buildTaskMarkdownItems(graph).map((item) => ({ id: item.id, progress: item.progress }))).toEqual([
+      { id: 'done', progress: 100 },
+      { id: 'active0', progress: 0 },
+      { id: 'solo', progress: 35 },
+      { id: 'active50', progress: 50 },
+      { id: 'blocked', progress: 0 },
+    ])
+
+    expect(formatTaskGraphMarkdown(graph)).toBe([
+      '# Task graph',
+      '',
+      '- [x] Plan',
+      '- [ ] Unstarted',
+      '- [ ] Standalone (35% complete)',
+      '- [ ] Write spec (50% complete) *(depends on: Plan)*',
+      '- [ ] Build app *(depends on: Write spec)*',
+    ].join('\n'))
+  })
+
+  it('updates markdown percentage across setTaskProgress transitions and reveals unlocked dependent progress', () => {
+    const graph = new TaskGraph(
+      [
+        { id: 'a', label: 'Write spec', completed: false, progress: 0 },
+        { id: 'b', label: 'Build app', completed: false, progress: 25 },
+      ],
+      [{ id: 'ab', sourceNodeId: 'a', targetNodeId: 'b' }],
+    )
+
+    expect(formatTaskGraphMarkdown(graph)).toBe([
+      '# Task graph',
+      '',
+      '- [ ] Write spec',
+      '- [ ] Build app *(depends on: Write spec)*',
+    ].join('\n'))
+
+    setTaskProgress(graph, 'a', 50)
+    expect(formatTaskGraphMarkdown(graph)).toBe([
+      '# Task graph',
+      '',
+      '- [ ] Write spec (50% complete)',
+      '- [ ] Build app *(depends on: Write spec)*',
+    ].join('\n'))
+
+    setTaskProgress(graph, 'a', 100)
+    expect(formatTaskGraphMarkdown(graph)).toBe([
+      '# Task graph',
+      '',
+      '- [x] Write spec',
+      '- [ ] Build app (25% complete) *(depends on: Write spec)*',
     ].join('\n'))
   })
 
