@@ -11,16 +11,35 @@ import {
  */
 export interface TaskNode extends GraphNode {
   completed: boolean
+  /** Integer completion percentage from 0 to 100 (100 when completed). */
+  progress: number
 }
 
-/** Nodes may be created without a completion flag; anything not `true` is incomplete. */
+/** Nodes may be created without completion flags; anything not `true` is incomplete. */
 export interface TaskNodeInput extends GraphNode {
   completed?: boolean
+  progress?: number
 }
 
 /** True when a node has been explicitly marked complete. */
 export function isNodeCompleted(node: GraphNode): boolean {
   return (node as Partial<TaskNode>).completed === true
+}
+
+/** Normalize a task progress value into an integer percentage matching completion state. */
+export function normalizeTaskProgress(value: unknown, completed: boolean): number {
+  if (completed) {
+    return 100
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.min(99, Math.max(0, Math.round(value)))
+  }
+  return 0
+}
+
+/** Return a node's normalized completion percentage (0..100). */
+export function getNodeProgress(node: GraphNode): number {
+  return normalizeTaskProgress((node as Partial<TaskNode>).progress, isNodeCompleted(node))
 }
 
 /**
@@ -76,6 +95,7 @@ export function setTaskCompletion(
   }
 
   node.completed = completed
+  node.progress = completed ? 100 : 0
   if (completed) {
     return []
   }
@@ -88,26 +108,74 @@ export function setTaskCompletion(
     }
     if (isNodeCompleted(dependent)) {
       dependent.completed = false
+      dependent.progress = 0
       uncheckedDependents.push(dependent)
     } else {
       dependent.completed = false
+      dependent.progress = normalizeTaskProgress(dependent.progress, false)
     }
   }
   return uncheckedDependents
 }
 
 /**
- * Graph variant for the demo that gives every node a completion flag and
- * task-like labels. The library `Graph` provides generic label/normalizer hooks.
+ * Set a task's progress percentage (0..100). Reaching 100% completes a ready task;
+ * lowering a completed task below 100% unchecks it and cascades to dependents.
+ * Blocked incomplete tasks are capped at 99%.
+ */
+export function setTaskProgress(
+  graph: Graph<TaskNode>,
+  taskId: string,
+  progress: number,
+): { completedChanged: boolean; uncheckedDependents: TaskNode[] } {
+  const node = graph.getNode(taskId)
+  if (!node) {
+    return { completedChanged: false, uncheckedDependents: [] }
+  }
+
+  const next = typeof progress === 'number' && Number.isFinite(progress)
+    ? Math.min(100, Math.max(0, Math.round(progress)))
+    : 0
+
+  if (next >= 100) {
+    if (!isTaskReady(graph, taskId) && !isNodeCompleted(node)) {
+      node.progress = 99
+      return { completedChanged: false, uncheckedDependents: [] }
+    }
+    const wasCompleted = isNodeCompleted(node)
+    node.completed = true
+    node.progress = 100
+    return { completedChanged: !wasCompleted, uncheckedDependents: [] }
+  }
+
+  if (isNodeCompleted(node)) {
+    const uncheckedDependents = setTaskCompletion(graph, taskId, false)
+    node.progress = next
+    return { completedChanged: true, uncheckedDependents }
+  }
+
+  node.progress = next
+  return { completedChanged: false, uncheckedDependents: [] }
+}
+
+/**
+ * Graph variant for the demo that gives every node a completion flag, progress
+ * percentage, and task-like labels. The library `Graph` provides generic
+ * label/normalizer hooks.
  */
 export class TaskGraph extends Graph<TaskNode> {
   constructor(nodes: TaskNodeInput[], edges: GraphEdge[]) {
     super(nodes, edges, {
       defaultNodeLabel: 'New task',
-      normalizeNode: (node) => ({
-        ...node,
-        completed: (node as TaskNodeInput).completed === true,
-      }),
+      normalizeNode: (node) => {
+        const input = node as TaskNodeInput
+        const completed = input.completed === true
+        return {
+          ...node,
+          completed,
+          progress: normalizeTaskProgress(input.progress, completed),
+        }
+      },
     })
   }
 }

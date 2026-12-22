@@ -5,10 +5,20 @@ import type {
   NodeDecorationContext,
   NodeDetailsContent,
 } from 'elkgraph'
-import { isNodeCompleted, isTaskReady, setTaskCompletion, type TaskNode } from './task-graph'
+import {
+  getNodeProgress,
+  isNodeCompleted,
+  isTaskReady,
+  normalizeTaskProgress,
+  setTaskCompletion,
+  setTaskProgress,
+  type TaskNode,
+} from './task-graph'
 
 const checkboxClass = 'task-checkbox'
 const checkboxHitClass = 'task-checkbox-hit'
+const progressControlClass = 'task-progress-control'
+const progressSliderClass = 'task-progress-slider'
 const blockedTitle = 'Complete predecessor tasks to unlock this task.'
 
 /** Format the summary of completed tasks for the status row, or empty string when no tasks exist. */
@@ -113,10 +123,158 @@ function ensureCheckbox(
   return checkbox
 }
 
+function applyProgressVisual(
+  element: GraphNodeElement,
+  slider: HTMLInputElement,
+  progress: number,
+): void {
+  const value = Number.isFinite(progress) ? Math.min(100, Math.max(0, Math.round(progress))) : 0
+  element.style.setProperty('--task-progress', `${value}%`)
+  const valueText = `${value}% complete`
+  if (slider.getAttribute('aria-valuetext') !== valueText) {
+    slider.setAttribute('aria-valuetext', valueText)
+  }
+  if (slider.title !== valueText) {
+    slider.title = valueText
+  }
+}
+
+function suppressStrayClickAfterSliderDrag(control: HTMLElement, pointerId: number): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  const cleanupEnd = (): void => {
+    window.removeEventListener('pointerup', onPointerEnd, true)
+    window.removeEventListener('pointercancel', onPointerEnd, true)
+  }
+
+  const onPointerEnd = (endEvent: PointerEvent): void => {
+    if (endEvent.pointerId !== pointerId) {
+      return
+    }
+    cleanupEnd()
+    const releasedInside = typeof Node !== 'undefined'
+      && endEvent.target instanceof Node
+      && control.contains(endEvent.target)
+    if (releasedInside) {
+      return
+    }
+
+    let cleanupTimer: number | undefined
+    const suppressClick = (clickEvent: MouseEvent): void => {
+      clickEvent.preventDefault()
+      clickEvent.stopPropagation()
+      clickEvent.stopImmediatePropagation()
+      window.removeEventListener('click', suppressClick, true)
+      if (cleanupTimer !== undefined) {
+        window.clearTimeout(cleanupTimer)
+      }
+    }
+    window.addEventListener('click', suppressClick, true)
+    cleanupTimer = window.setTimeout(() => {
+      window.removeEventListener('click', suppressClick, true)
+    }, 0)
+  }
+
+  window.addEventListener('pointerup', onPointerEnd, true)
+  window.addEventListener('pointercancel', onPointerEnd, true)
+}
+
+function ensureSlider(
+  element: GraphNodeElement,
+  context: NodeDecorationContext<TaskNode>,
+): HTMLInputElement {
+  const existing = element.querySelector<HTMLInputElement>(
+    `:scope > .${progressControlClass} > .${progressSliderClass}`,
+  )
+  if (existing) {
+    return existing
+  }
+
+  const control = document.createElement('div')
+  control.className = progressControlClass
+  control.dataset.graphEdit = 'ignore'
+
+  const slider = document.createElement('input')
+  slider.type = 'range'
+  slider.className = progressSliderClass
+  slider.min = '0'
+  slider.max = '100'
+  slider.step = '1'
+  slider.value = '0'
+
+  slider.addEventListener('pointerdown', (event) => {
+    suppressStrayClickAfterSliderDrag(control, event.pointerId)
+  })
+
+  // Preview progress visually during drag without mutating the model so undo
+  // captures the pre-drag value when `change` commits.
+  slider.addEventListener('input', () => {
+    const raw = Number(slider.value)
+    const previewProgress = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0
+    applyProgressVisual(element, slider, previewProgress)
+  })
+
+  slider.addEventListener('change', () => {
+    const node = context.graph.getNode(element.id)
+    if (!node || !isTaskReady(context.graph, node.id) || isNodeCompleted(node)) {
+      return
+    }
+    const raw = Number(slider.value)
+    const nextProgress = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0
+    const previousProgress = getNodeProgress(node)
+    if (nextProgress === previousProgress && nextProgress < 100) {
+      applyProgressVisual(element, slider, previousProgress)
+      return
+    }
+
+    if (nextProgress >= 100) {
+      const previouslyBlockedIds = new Set(
+        context.graph.nodes
+          .filter((candidate) => !isTaskReady(context.graph, candidate.id))
+          .map((candidate) => candidate.id),
+      )
+      const sliderHadFocus = typeof document !== 'undefined' && document.activeElement === slider
+      context.recordHistory('Complete task', 'Completion restored.', () => {
+        setTaskProgress(context.graph, node.id, 100)
+      })
+      context.refreshNodes()
+      if (sliderHadFocus) {
+        element
+          .querySelector<HTMLInputElement>(`:scope > .${checkboxHitClass} > .${checkboxClass}`)
+          ?.focus()
+      }
+      const announcement = formatTaskUnlockAnnouncement(context.graph, previouslyBlockedIds)
+      if (announcement) {
+        context.setStatus(announcement, { transient: true })
+      }
+      return
+    }
+
+    context.recordHistory('Update task progress', 'Task progress restored.', () => {
+      setTaskProgress(context.graph, node.id, nextProgress)
+    })
+    context.refreshNodes()
+    context.setStatus(`"${node.label}" ${nextProgress}% complete.`, { transient: true })
+  })
+
+  control.appendChild(slider)
+  element.appendChild(control)
+  return slider
+}
+
 function getTaskAriaLabel(node: TaskNode, graph: Graph<TaskNode>): string {
   const completed = isNodeCompleted(node)
   const ready = isTaskReady(graph, node.id)
-  const status = completed ? 'complete' : ready ? 'ready' : 'waiting for predecessors'
+  const status = completed
+    ? 'complete'
+    : ready
+      ? (() => {
+        const progress = getNodeProgress(node)
+        return progress > 0 ? `${progress}% complete` : 'ready'
+      })()
+      : 'waiting for predecessors'
   return `Task: ${node.label} (${status})`
 }
 
@@ -124,7 +282,10 @@ function getTaskDetails(node: TaskNode, graph: Graph<TaskNode>): NodeDetailsCont
   const subtitle = isNodeCompleted(node)
     ? 'Complete'
     : isTaskReady(graph, node.id)
-      ? 'Ready to start'
+      ? (() => {
+        const progress = getNodeProgress(node)
+        return progress > 0 ? `${progress}% complete` : 'Ready to start'
+      })()
       : 'Waiting for predecessors'
   return {
     subtitle,
@@ -138,11 +299,14 @@ function decorateTaskNode(
   context: NodeDecorationContext<TaskNode>,
 ): void {
   const checkbox = ensureCheckbox(element, context)
+  const slider = ensureSlider(element, context)
   const completed = isNodeCompleted(node)
   const ready = isTaskReady(context.graph, node.id)
+  const active = ready && !completed
+  const progress = getNodeProgress(node)
 
   element.classList.toggle('task-blocked', !ready)
-  element.classList.toggle('task-ready', ready && !completed)
+  element.classList.toggle('task-ready', active)
   element.classList.toggle('task-complete', completed)
   checkbox.parentElement?.classList.toggle('task-checkbox-hit--blocked', !ready)
 
@@ -154,6 +318,25 @@ function decorateTaskNode(
     : `Mark "${node.label}" complete`
   if (checkbox.getAttribute('aria-label') !== checkboxLabel) {
     checkbox.setAttribute('aria-label', checkboxLabel)
+  }
+
+  if (slider.parentElement) {
+    slider.parentElement.hidden = !active
+  }
+  slider.disabled = !active
+  slider.tabIndex = active ? 0 : -1
+  if (active) {
+    const sliderLabel = `Progress for "${node.label}"`
+    if (slider.getAttribute('aria-label') !== sliderLabel) {
+      slider.setAttribute('aria-label', sliderLabel)
+    }
+    slider.value = String(progress)
+    applyProgressVisual(element, slider, progress)
+  } else {
+    element.style.removeProperty('--task-progress')
+    slider.value = completed ? '100' : '0'
+    slider.removeAttribute('aria-valuetext')
+    slider.title = ''
   }
 
   if (ready) {
@@ -179,6 +362,9 @@ export function createTaskModeOptions(): Pick<
     transformPastedNode: (node, kind) => {
       if (kind === 'copy') {
         node.completed = false
+        node.progress = 0
+      } else {
+        node.progress = normalizeTaskProgress(node.progress, isNodeCompleted(node))
       }
     },
   }

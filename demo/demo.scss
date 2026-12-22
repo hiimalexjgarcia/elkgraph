@@ -219,17 +219,30 @@ body {
 }
 
 graph-node.task-mode {
+    --task-complete-bg: #d8f0e0;
+    --task-progress-track: rgba(73, 80, 87, 0.22);
+    --task-progress-fill: #198754;
+    --task-progress-thumb-border: #fff;
+    --task-progress-thumb-ring: rgba(25, 135, 84, 0.55);
     transition: opacity 150ms ease;
 }
 
 graph-node.task-mode.task-ready::part(node) {
     background-color: #fff;
+    background-image: linear-gradient(
+        to right,
+        var(--task-complete-bg) 0%,
+        var(--task-complete-bg) var(--task-progress, 0%),
+        transparent var(--task-progress, 0%),
+        transparent 100%
+    );
+    background-clip: padding-box;
     border-color: #495057;
     border-left: 3px solid #0d6efd;
 }
 
 graph-node.task-mode.task-complete::part(node) {
-    background-color: #eef7f1;
+    background-color: var(--task-complete-bg);
     border-color: #75b798;
     border-left: 3px solid #198754;
 }
@@ -250,6 +263,21 @@ graph-node.task-mode .task-checkbox-hit {
     width: 44px;
     height: 44px;
     cursor: pointer;
+}
+
+graph-node.task-mode.task-ready > .task-checkbox-hit {
+    align-self: flex-start;
+    height: calc(100% - 10px);
+    min-height: 0;
+}
+
+graph-node.task-mode.task-ready > .graph-node-label {
+    align-self: flex-start;
+    height: calc(100% - 10px);
+}
+
+.graph-canvas[data-layout-direction="DOWN"] graph-node.task-mode.task-ready > .graph-endpoint {
+    top: calc(100% + 6px);
 }
 
 graph-node.task-mode .task-checkbox-hit--blocked {
@@ -273,6 +301,133 @@ graph-node.task-mode .task-checkbox:focus-visible {
     outline-offset: 2px;
 }
 
+graph-node.task-mode > .task-progress-control {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    height: 12px;
+    display: flex;
+    align-items: center;
+    padding: 0 3px;
+    box-sizing: border-box;
+    pointer-events: auto;
+}
+
+graph-node.task-mode > .task-progress-control[hidden] {
+    display: none;
+}
+
+graph-node.task-mode .task-progress-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+}
+
+graph-node.task-mode .task-progress-slider:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: 1px;
+    border-radius: 3px;
+}
+
+graph-node.task-mode .task-progress-slider::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(
+        to right,
+        var(--task-progress-fill) 0%,
+        var(--task-progress-fill) var(--task-progress, 0%),
+        var(--task-progress-track) var(--task-progress, 0%),
+        var(--task-progress-track) 100%
+    );
+}
+
+graph-node.task-mode .task-progress-slider::-moz-range-track {
+    height: 3px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(
+        to right,
+        var(--task-progress-fill) 0%,
+        var(--task-progress-fill) var(--task-progress, 0%),
+        var(--task-progress-track) var(--task-progress, 0%),
+        var(--task-progress-track) 100%
+    );
+}
+
+graph-node.task-mode .task-progress-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 9px;
+    height: 9px;
+    margin-top: -3px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--task-progress-fill);
+    border: 1.5px solid var(--task-progress-thumb-border);
+    box-shadow: 0 0 0 1px var(--task-progress-thumb-ring);
+    cursor: grab;
+    transition: transform 120ms ease;
+}
+
+graph-node.task-mode .task-progress-slider::-moz-range-thumb {
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--task-progress-fill);
+    border: 1.5px solid var(--task-progress-thumb-border);
+    box-shadow: 0 0 0 1px var(--task-progress-thumb-ring);
+    cursor: grab;
+    transition: transform 120ms ease;
+}
+
+graph-node.task-mode .task-progress-slider:hover::-webkit-slider-thumb,
+graph-node.task-mode .task-progress-slider:focus-visible::-webkit-slider-thumb {
+    transform: scale(1.2);
+}
+
+graph-node.task-mode .task-progress-slider:hover::-moz-range-thumb,
+graph-node.task-mode .task-progress-slider:focus-visible::-moz-range-thumb {
+    transform: scale(1.2);
+}
+
+graph-node.task-mode .task-progress-slider:active::-webkit-slider-thumb {
+    cursor: grabbing;
+    transform: scale(1.25);
+}
+
+graph-node.task-mode .task-progress-slider:active::-moz-range-thumb {
+    cursor: grabbing;
+    transform: scale(1.25);
+}
+
+@media (pointer: coarse) {
+    graph-node.task-mode > .task-progress-control {
+        height: 18px;
+        bottom: -4px;
+    }
+
+    graph-node.task-mode .task-progress-slider::-webkit-slider-thumb {
+        width: 12px;
+        height: 12px;
+        margin-top: -4.5px;
+    }
+
+    graph-node.task-mode .task-progress-slider::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+    }
+}
+
 graph-node.task-mode.task-complete .graph-node-label {
     text-decoration: line-through;
     text-decoration-thickness: 1px;
@@ -280,7 +435,9 @@ graph-node.task-mode.task-complete .graph-node-label {
 
 @media (prefers-reduced-motion: reduce) {
     .github-ribbon span,
-    graph-node.task-mode {
+    graph-node.task-mode,
+    graph-node.task-mode .task-progress-slider::-webkit-slider-thumb,
+    graph-node.task-mode .task-progress-slider::-moz-range-thumb {
         transition: none;
     }
 }
@@ -318,6 +475,14 @@ graph-node.task-mode.task-complete .graph-node-label {
         outline-color: #0dcaf0;
     }
 
+    graph-node.task-mode {
+        --task-complete-bg: #1d402c;
+        --task-progress-track: rgba(222, 226, 230, 0.25);
+        --task-progress-fill: #75b798;
+        --task-progress-thumb-border: #212529;
+        --task-progress-thumb-ring: rgba(117, 183, 152, 0.65);
+    }
+
     graph-node.task-mode.task-ready::part(node) {
         background-color: #2b3035;
         border-color: #6c757d;
@@ -325,7 +490,7 @@ graph-node.task-mode.task-complete .graph-node-label {
     }
 
     graph-node.task-mode.task-complete::part(node) {
-        background-color: #1c2e24;
+        background-color: var(--task-complete-bg);
         border-color: #3d7a5a;
         border-left-color: #75b798;
     }
@@ -339,7 +504,8 @@ graph-node.task-mode.task-complete .graph-node-label {
         accent-color: #6ea8fe;
     }
 
-    graph-node.task-mode .task-checkbox:focus-visible {
+    graph-node.task-mode .task-checkbox:focus-visible,
+    graph-node.task-mode .task-progress-slider:focus-visible {
         outline-color: #0dcaf0;
     }
 }
@@ -434,6 +600,22 @@ graph-node.task-mode.task-complete .graph-node-label {
 }
 
 @media (prefers-contrast: more) {
+    graph-node.task-mode {
+        --task-complete-bg: #c2ebd0;
+        --task-progress-track: rgba(33, 37, 41, 0.45);
+    }
+
+    @media (prefers-color-scheme: dark) {
+        graph-node.task-mode {
+            --task-complete-bg: #1f5136;
+            --task-progress-track: rgba(248, 249, 250, 0.5);
+        }
+    }
+
+    graph-node.task-mode .task-progress-slider:focus-visible {
+        outline-width: 3px;
+    }
+
     graph-node.task-mode.task-ready::part(node),
     graph-node.task-mode.task-complete::part(node) {
         border-width: 2px;
