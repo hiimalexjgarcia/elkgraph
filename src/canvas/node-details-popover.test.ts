@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { computePopoverPosition } from './node-details-popover'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Graph } from '../graph/graph'
+import { computePopoverPosition, GraphNodeDetailsPopover } from './node-details-popover'
 
 describe('computePopoverPosition', () => {
   const host = { left: 100, top: 50, width: 400, height: 300, bottom: 350 }
@@ -48,5 +49,109 @@ describe('computePopoverPosition', () => {
       left: 16,
       top: 46,
     })
+  })
+})
+
+describe('GraphNodeDetailsPopover', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('renders optional extra content and opens on touch taps even when matchMedia reports pointer: fine', () => {
+    class FakeTarget {
+      listeners = new Map<string, Array<(event: unknown) => void>>()
+      addEventListener(type: string, cb: (event: unknown) => void): void {
+        const list = this.listeners.get(type) ?? []
+        list.push(cb)
+        this.listeners.set(type, list)
+      }
+      dispatch(type: string, event: unknown): void {
+        for (const cb of this.listeners.get(type) ?? []) {
+          cb(event)
+        }
+      }
+    }
+
+    const extraEl = Object.assign(new FakeTarget(), {
+      hidden: true,
+      children: [] as unknown[],
+      replaceChildren(...nodes: unknown[]) {
+        this.children = nodes
+      },
+    })
+    const subtitleEl = { textContent: '', hidden: true }
+    const labelEl = { textContent: '' }
+    const closeEl = new FakeTarget()
+    const editEl = new FakeTarget()
+    const panel = Object.assign(new FakeTarget(), {
+      className: '',
+      hidden: true,
+      style: {} as Record<string, string>,
+      offsetWidth: 160,
+      offsetHeight: 120,
+      setAttribute: () => {},
+      contains: () => false,
+      remove: () => {},
+      querySelector: (selector: string) => {
+        if (selector === '.graph-node-details__subtitle') return subtitleEl
+        if (selector === '.graph-node-details__label') return labelEl
+        if (selector === '.graph-node-details__extra') return extraEl
+        if (selector === '.graph-node-details__close') return closeEl
+        if (selector === '.graph-node-details__edit') return editEl
+        return null
+      },
+    })
+
+    const nodeEl = {
+      id: 'a',
+      isConnected: true,
+      classList: { contains: (cls: string) => cls === 'graph-node-label-truncated' },
+      getBoundingClientRect: () => ({ left: 100, top: 100, width: 100, height: 50, bottom: 150 }),
+      focus: () => {},
+      editLabel: () => {},
+    }
+    class FakeElement {
+      closest(selector: string) {
+        if (selector === '.graph-node-label') return this
+        if (selector === 'graph-node') return nodeEl
+        return null
+      }
+    }
+
+    const container = new FakeTarget()
+    const host = Object.assign(new FakeTarget(), {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400, bottom: 400 }),
+      appendChild: () => {},
+    })
+    const doc = Object.assign(new FakeTarget(), {
+      activeElement: null,
+      createElement: () => panel,
+    })
+
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) })
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('Element', FakeElement)
+    vi.stubGlobal('Node', FakeElement)
+
+    const renderExtra = vi.fn((containerEl: HTMLElement) => {
+      ;(containerEl as unknown as typeof extraEl).replaceChildren('slider')
+    })
+
+    const popover = new GraphNodeDetailsPopover({
+      graph: new Graph([{ id: 'a', label: 'Long truncated node label' }], []),
+      container: container as unknown as HTMLElement,
+      host: host as unknown as HTMLElement,
+      getDetails: () => ({ subtitle: 'Ready', renderExtra }),
+    })
+    popover.mount()
+
+    container.dispatch('pointerdown', { pointerType: 'touch' })
+    container.dispatch('click', { target: new FakeElement() })
+
+    expect(panel.hidden).toBe(false)
+    expect(extraEl.hidden).toBe(false)
+    expect(renderExtra).toHaveBeenCalledWith(extraEl)
+    expect(extraEl.children).toEqual(['slider'])
+    popover.dispose()
   })
 })

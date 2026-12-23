@@ -92,6 +92,7 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <li><kbd>N</kbd> Add ${item} (or insert on selected edge)</li>
           <li><kbd>Delete</kbd> Delete selection</li>
           <li><kbd>E</kbd> Edit selected ${item}</li>
+          <li><kbd>I</kbd> Inspect selected ${item} details</li>
           <li><kbd>C</kbd> Connect mode</li>
           <li><kbd>F</kbd> Fit graph</li>
           <li><kbd>+</kbd> / <kbd>-</kbd> Zoom in / out</li>${shortcutsJsonEntry}
@@ -110,7 +111,8 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
         <div class="graph-shortcuts__touch">
           <p class="graph-shortcuts__subtitle small text-secondary mb-1 mt-2">Touch</p>
           <ul class="graph-shortcuts__list">
-            <li><kbd>Tap</kbd> Select a ${item} or edge to open the bottom action bar</li>
+            <li><kbd>Tap</kbd> Select a ${item} or edge to open the selection bar</li>
+            <li><kbd>Multi-select</kbd> Use the toolbar toggle to select multiple ${items}</li>
             <li><kbd>Long-press</kbd> ${itemTitle} and edge actions</li>
             <li><kbd>Drag</kbd> Pan the canvas</li>
             <li><kbd>Pinch</kbd> Zoom</li>
@@ -147,17 +149,21 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
   const selectionBar = includeSelectionBar
     ? `
       <div id="${id('graph-selection-bar')}" data-graph-role="selection-bar" class="graph-selection-bar" role="toolbar" aria-label="Selection and clipboard actions" hidden>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="undo">
-          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
-          <span>Undo</span>
-        </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="redo">
-          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          <span>Redo</span>
-        </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="edit" aria-label="Edit selected ${item}" title="Edit selected ${item}">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="edit" aria-label="Edit selected ${item}" title="Edit selected ${item} (E)">
           <i class="bi bi-pencil" aria-hidden="true"></i>
           <span>Edit</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-selection-action="connect" aria-label="Connect ${item}" aria-pressed="false" title="Connect from selected ${item} (C)">
+          <i class="bi bi-link-45deg" aria-hidden="true"></i>
+          <span>Connect</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="details" aria-label="Inspect ${item} details" title="${itemTitle} details (I)">
+          <i class="bi bi-info-circle" aria-hidden="true"></i>
+          <span>Details</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="insert" aria-label="Insert ${item} on connection" title="Insert ${item} on connection">
+          <i class="bi bi-diagram-2" aria-hidden="true"></i>
+          <span>Insert</span>
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="copy" aria-label="Copy selected ${item}" title="Copy selected ${item}">
           <i class="bi bi-copy" aria-hidden="true"></i>
@@ -167,24 +173,34 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <i class="bi bi-scissors" aria-hidden="true"></i>
           <span>Cut</span>
         </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="insert" aria-label="Insert ${item} on connection" title="Insert ${item} on connection">
-          <i class="bi bi-diagram-2" aria-hidden="true"></i>
-          <span>Insert</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="duplicate" aria-label="Duplicate selected ${item}" title="Duplicate selected ${item}">
+          <i class="bi bi-files" aria-hidden="true"></i>
+          <span>Duplicate</span>
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="paste" aria-label="Paste ${item}" title="Paste ${item}">
           <i class="bi bi-clipboard" aria-hidden="true"></i>
           <span>Paste</span>
         </button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-selection-action="delete" aria-label="Delete selection" title="Delete selection">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-selection-action="clear-clipboard" aria-label="Clear clipboard" title="Clear clipboard">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+          <span>Clear</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-selection-action="delete" aria-label="Delete selection" title="Delete selection (Delete)">
           <i class="bi bi-trash" aria-hidden="true"></i>
           <span>Delete</span>
         </button>
-        <button type="button" class="btn btn-sm btn-primary" data-selection-action="add" aria-label="Add ${item}" aria-pressed="false" title="Add ${item}">
-          <i class="bi bi-plus-lg" aria-hidden="true"></i>
-          <span>Add</span>
-        </button>
       </div>`
     : ''
+
+  const inlineSelectionControls = includeSelectionBar
+    ? ''
+    : `
+        <button id="${id('edit-selected')}" data-graph-role="edit-selected" data-toolbar-priority="primary" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Edit selected ${item}" aria-keyshortcuts="E" title="Edit selected ${item} (E)" disabled>
+          <i class="bi bi-pencil" aria-hidden="true"></i>
+        </button>
+        <button id="${id('delete-selected')}" data-graph-role="delete-selected" data-toolbar-priority="primary" class="btn btn-sm btn-outline-danger" type="button" aria-label="Delete selected ${item}" aria-keyshortcuts="Delete" title="Delete selected ${item} (Delete)" disabled>
+          <i class="bi bi-trash" aria-hidden="true"></i>
+        </button>`
 
   const importExportModal = includeImportExport
     ? `
@@ -232,20 +248,17 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
   return `
       <a href="#${id('graph-viewport')}" class="visually-hidden-focusable">Skip to ${graphLower}</a>
       <div class="d-flex flex-wrap align-items-center m-3 graph-toolbar" role="toolbar" aria-label="${graphName} controls">
-        <button id="${id('add-node')}" data-graph-role="add-node" class="btn btn-sm btn-primary graph-add-node" type="button" aria-label="Add ${item}" aria-keyshortcuts="N" title="Add ${item} (N)">
+        <button id="${id('add-node')}" data-graph-role="add-node" data-toolbar-priority="primary" class="btn btn-sm btn-primary graph-add-node" type="button" aria-label="Add ${item}" aria-keyshortcuts="N" title="Add ${item} (N)">
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
         </button>
-        <button id="${id('connect-mode')}" data-graph-role="connect-mode" class="btn btn-sm btn-outline-primary" type="button" aria-pressed="false" aria-label="Connect ${items}" aria-keyshortcuts="C" title="Select a ${item}, then connect (C)">
+        <button id="${id('connect-mode')}" data-graph-role="connect-mode" data-toolbar-priority="primary" class="btn btn-sm btn-outline-primary" type="button" aria-pressed="false" aria-label="Connect ${items}" aria-keyshortcuts="C" title="Connect ${items} (C)">
           <i class="bi bi-link-45deg" aria-hidden="true"></i>
         </button>
-        <button id="${id('edit-selected')}" data-graph-role="edit-selected" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Edit selected ${item}" aria-keyshortcuts="E" title="Edit selected ${item} (E)" disabled>
-          <i class="bi bi-pencil" aria-hidden="true"></i>
-        </button>
-        <button id="${id('delete-selected')}" data-graph-role="delete-selected" class="btn btn-sm btn-outline-danger" type="button" aria-label="Delete selected ${item}" aria-keyshortcuts="Delete" title="Delete selected ${item} (Delete)" disabled>
-          <i class="bi bi-trash" aria-hidden="true"></i>
-        </button>
-        <span class="graph-toolbar__divider" aria-hidden="true"></span>
-        <div id="${id('graph-history')}" data-graph-role="history" class="btn-group graph-history" role="group" aria-label="Undo and redo">
+        <button id="${id('multi-select-mode')}" data-graph-role="multi-select-mode" data-toolbar-priority="primary" class="btn btn-sm btn-outline-secondary" type="button" aria-pressed="false" aria-label="Multi-select ${items}" title="Multi-select ${items}">
+          <i class="bi bi-check2-square" aria-hidden="true"></i>
+        </button>${inlineSelectionControls}
+        <span class="graph-toolbar__divider" data-toolbar-priority="primary" aria-hidden="true"></span>
+        <div id="${id('graph-history')}" data-graph-role="history" data-toolbar-priority="primary" class="btn-group graph-history" role="group" aria-label="Undo and redo">
           <button id="${id('undo-last')}" data-graph-role="undo" type="button" class="btn btn-sm btn-outline-secondary graph-undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)" disabled>
             <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
           </button>
@@ -275,7 +288,11 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
             <option value="box">Box</option>
           </select>
         </label>${utilityToolbarSection}
+        <button id="${id('toolbar-overflow-toggle')}" data-graph-role="toolbar-overflow-toggle" class="btn btn-sm btn-outline-secondary graph-toolbar__overflow-toggle" type="button" aria-label="More controls" aria-haspopup="true" aria-expanded="false" aria-controls="${id('toolbar-overflow-menu')}" title="More controls" hidden>
+          <i class="bi bi-three-dots" aria-hidden="true"></i>
+        </button>
       </div>
+      <div id="${id('toolbar-overflow-menu')}" data-graph-role="toolbar-overflow-menu" class="dropdown-menu graph-toolbar__overflow-menu" role="group" aria-label="More controls" hidden></div>
       <div class="graph-status-row">
         <span id="${id('graph-action-status')}" data-graph-role="action-status" class="small text-secondary graph-action-status" role="status" aria-live="polite"></span>
         <span id="${id('graph-clipboard-status')}" data-graph-role="clipboard-status" class="graph-clipboard-status" hidden>
@@ -284,24 +301,26 @@ export function createGraphEditorMarkup(options: GraphEditorTemplateOptions = {}
           <button id="${id('clear-clipboard')}" data-graph-role="clear-clipboard" type="button" class="btn-close graph-clipboard-status__clear" aria-label="Clear clipboard" title="Clear clipboard"></button>
         </span>
         <span id="${id('graph-selection-status')}" data-graph-role="selection-status" class="small text-secondary ms-2 graph-selection-status" aria-live="polite"></span>
-      </div>${shortcutsPanel}
-      <div id="${id('graph-viewport')}" data-graph-role="viewport" class="graph-viewport" role="region" aria-label="${graphName} workspace">${emptyState}
-        <div id="${id('graph-surface')}" data-graph-role="surface" class="graph-surface">
-          <div id="${id('graph-canvas')}" data-graph-role="canvas" class="graph-canvas"></div>
-        </div>
-        <div class="graph-zoom-hud" data-graph-role="zoom-hud" role="group" aria-label="${graphName} zoom">
-          <button id="${id('zoom-out')}" data-graph-role="zoom-out" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)">
-            <i class="bi bi-dash-lg" aria-hidden="true"></i>
-          </button>
-          <button id="${id('fit-graph')}" data-graph-role="fit-graph" class="btn btn-sm btn-outline-secondary graph-zoom-hud__fit" type="button" aria-label="Fit graph" aria-keyshortcuts="F" title="Fit graph (F)">
-            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
-            <span id="${id('zoom-level')}" data-graph-role="zoom-level" class="graph-zoom-hud__level" aria-hidden="true">100%</span>
-          </button>
-          <button id="${id('zoom-in')}" data-graph-role="zoom-in" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">
-            <i class="bi bi-plus-lg" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>${selectionBar}${importExportModal}
+      </div>
+      <div class="graph-workspace">
+        <div id="${id('graph-viewport')}" data-graph-role="viewport" class="graph-viewport" role="region" aria-label="${graphName} workspace">${emptyState}
+          <div id="${id('graph-surface')}" data-graph-role="surface" class="graph-surface">
+            <div id="${id('graph-canvas')}" data-graph-role="canvas" class="graph-canvas"></div>
+          </div>
+          <div class="graph-zoom-hud" data-graph-role="zoom-hud" role="group" aria-label="${graphName} zoom">
+            <button id="${id('zoom-out')}" data-graph-role="zoom-out" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)">
+              <i class="bi bi-dash-lg" aria-hidden="true"></i>
+            </button>
+            <button id="${id('fit-graph')}" data-graph-role="fit-graph" class="btn btn-sm btn-outline-secondary graph-zoom-hud__fit" type="button" aria-label="Fit graph" aria-keyshortcuts="F" title="Fit graph (F)">
+              <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+              <span id="${id('zoom-level')}" data-graph-role="zoom-level" class="graph-zoom-hud__level" aria-hidden="true">100%</span>
+            </button>
+            <button id="${id('zoom-in')}" data-graph-role="zoom-in" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">
+              <i class="bi bi-plus-lg" aria-hidden="true"></i>
+            </button>
+          </div>${shortcutsPanel}
+        </div>${selectionBar}
+      </div>${importExportModal}
   `.trim()
 }
 

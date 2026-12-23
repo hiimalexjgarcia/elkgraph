@@ -278,18 +278,161 @@ function getTaskAriaLabel(node: TaskNode, graph: Graph<TaskNode>): string {
   return `Task: ${node.label} (${status})`
 }
 
-function getTaskDetails(node: TaskNode, graph: Graph<TaskNode>): NodeDetailsContent {
-  const subtitle = isNodeCompleted(node)
-    ? 'Complete'
-    : isTaskReady(graph, node.id)
-      ? (() => {
-        const progress = getNodeProgress(node)
-        return progress > 0 ? `${progress}% complete` : 'Ready to start'
-      })()
-      : 'Waiting for predecessors'
+function getTaskStatusSubtitle(node: TaskNode, graph: Graph<TaskNode>): string {
+  if (isNodeCompleted(node)) {
+    return 'Complete'
+  }
+  if (!isTaskReady(graph, node.id)) {
+    return 'Waiting for predecessors'
+  }
+  const progress = getNodeProgress(node)
+  return progress > 0 ? `${progress}% complete` : 'Ready to start'
+}
+
+function getTaskDetails(
+  node: TaskNode,
+  graph: Graph<TaskNode>,
+  context?: NodeDecorationContext<TaskNode>,
+): NodeDetailsContent {
+  const nodeId = node.id
   return {
-    subtitle,
+    subtitle: getTaskStatusSubtitle(node, graph),
     ariaLabel: 'Task details',
+    renderExtra: context
+      ? (container) => {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'task-details-controls'
+
+      const toggleLabel = document.createElement('label')
+      toggleLabel.className = 'task-details-toggle'
+
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      const toggleText = document.createElement('span')
+      toggleLabel.append(checkbox, toggleText)
+
+      const progressWrap = document.createElement('div')
+      progressWrap.className = 'task-details-progress'
+
+      const progressHeader = document.createElement('div')
+      progressHeader.className = 'task-details-progress__header'
+      const progressTitle = document.createElement('span')
+      progressTitle.textContent = 'Progress'
+      const progressValue = document.createElement('span')
+      progressHeader.append(progressTitle, progressValue)
+
+      const slider = document.createElement('input')
+      slider.type = 'range'
+      slider.className = 'task-details-progress__slider'
+      slider.min = '0'
+      slider.max = '100'
+      slider.step = '1'
+      progressWrap.append(progressHeader, slider)
+
+      const syncControls = (): void => {
+        const current = context.graph.getNode(nodeId)
+        if (!current) {
+          return
+        }
+        const completed = isNodeCompleted(current)
+        const ready = isTaskReady(context.graph, nodeId)
+        const active = ready && !completed
+        const progress = getNodeProgress(current)
+
+        checkbox.checked = completed
+        checkbox.disabled = !ready
+        toggleText.textContent = completed
+          ? 'Completed'
+          : ready
+            ? 'Mark complete'
+            : 'Blocked by predecessors'
+
+        progressWrap.hidden = !active
+        slider.disabled = !active
+        slider.value = String(progress)
+        progressValue.textContent = `${progress}%`
+        slider.setAttribute('aria-label', `Progress for "${current.label}"`)
+
+        const subtitleEl = container.closest('.graph-node-details')?.querySelector<HTMLElement>('.graph-node-details__subtitle')
+        if (subtitleEl) {
+          subtitleEl.textContent = getTaskStatusSubtitle(current, context.graph)
+          subtitleEl.hidden = false
+        }
+      }
+
+      checkbox.addEventListener('change', () => {
+        const current = context.graph.getNode(nodeId)
+        if (!current) {
+          return
+        }
+        const completed = checkbox.checked
+        const previouslyBlockedIds = new Set(
+          context.graph.nodes
+            .filter((candidate) => !isTaskReady(context.graph, candidate.id))
+            .map((candidate) => candidate.id),
+        )
+        let uncheckedDependents: TaskNode[] = []
+        context.recordHistory('Toggle task completion', 'Completion restored.', () => {
+          uncheckedDependents = setTaskCompletion(context.graph, nodeId, completed)
+        })
+        context.refreshNodes()
+        syncControls()
+        if (completed) {
+          const announcement = formatTaskUnlockAnnouncement(context.graph, previouslyBlockedIds)
+          if (announcement) {
+            context.setStatus(announcement, { transient: true })
+          }
+        } else {
+          const announcement = formatTaskUncheckAnnouncement(uncheckedDependents)
+          if (announcement) {
+            context.setStatus(announcement, { transient: true })
+          }
+        }
+      })
+
+      slider.addEventListener('input', () => {
+        const raw = Number(slider.value)
+        const preview = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0
+        progressValue.textContent = `${preview}%`
+      })
+
+      slider.addEventListener('change', () => {
+        const current = context.graph.getNode(nodeId)
+        if (!current || !isTaskReady(context.graph, nodeId) || isNodeCompleted(current)) {
+          return
+        }
+        const raw = Number(slider.value)
+        const nextProgress = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0
+        if (nextProgress >= 100) {
+          const previouslyBlockedIds = new Set(
+            context.graph.nodes
+              .filter((candidate) => !isTaskReady(context.graph, candidate.id))
+              .map((candidate) => candidate.id),
+          )
+          context.recordHistory('Complete task', 'Completion restored.', () => {
+            setTaskProgress(context.graph, nodeId, 100)
+          })
+          context.refreshNodes()
+          syncControls()
+          const announcement = formatTaskUnlockAnnouncement(context.graph, previouslyBlockedIds)
+          if (announcement) {
+            context.setStatus(announcement, { transient: true })
+          }
+          return
+        }
+        context.recordHistory('Update task progress', 'Task progress restored.', () => {
+          setTaskProgress(context.graph, nodeId, nextProgress)
+        })
+        context.refreshNodes()
+        syncControls()
+        context.setStatus(`"${current.label}" ${nextProgress}% complete.`, { transient: true })
+      })
+
+      wrapper.append(toggleLabel, progressWrap)
+      container.appendChild(wrapper)
+      syncControls()
+    }
+      : undefined,
   }
 }
 

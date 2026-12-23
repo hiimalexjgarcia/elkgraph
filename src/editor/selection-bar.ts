@@ -1,27 +1,23 @@
 export type SelectionBarAction =
-  | 'undo'
-  | 'redo'
   | 'edit'
+  | 'connect'
+  | 'details'
+  | 'insert'
   | 'copy'
   | 'cut'
+  | 'duplicate'
   | 'paste'
-  | 'insert'
+  | 'clear-clipboard'
   | 'delete'
-  | 'add'
 
 export interface SelectionBarState {
   selectionType?: 'node' | 'edge'
   selectedNodeCount?: number
-  canUndo: boolean
-  canRedo: boolean
-  undoCount?: number
-  redoCount?: number
-  undoLabel?: string
-  redoLabel?: string
+  isConnectMode?: boolean
+  canInspectDetails?: boolean
   hasClipboard: boolean
   clipboardKind?: 'copy' | 'cut'
   clipboardSummary?: string
-  pendingAddNode: boolean
   editingLabel: boolean
 }
 
@@ -38,15 +34,16 @@ export interface SelectionBarViewModel {
 }
 
 const knownActions = new Set<SelectionBarAction>([
-  'undo',
-  'redo',
   'edit',
+  'connect',
+  'details',
+  'insert',
   'copy',
   'cut',
+  'duplicate',
   'paste',
-  'insert',
+  'clear-clipboard',
   'delete',
-  'add',
 ])
 
 function isSelectionBarAction(value: string | undefined): value is SelectionBarAction {
@@ -54,16 +51,17 @@ function isSelectionBarAction(value: string | undefined): value is SelectionBarA
 }
 
 /**
- * Pure state-to-view-model mapping for the touch contextual bottom action bar.
+ * Pure state-to-view-model mapping for the universal contextual selection bar.
  *
- * Hides while an inline label input is open so it never competes with mobile
- * soft keyboards, and collapses to history/clipboard/add actions when nothing
- * is selected.
+ * Shows whenever a node/edge is selected or the clipboard holds a fragment,
+ * and hides while inline label editing is active so it never competes with
+ * keyboard input or mobile soft keyboards.
  */
 export function computeSelectionBarState(state: SelectionBarState): SelectionBarViewModel {
   const hasNode = state.selectionType === 'node'
   const hasEdge = state.selectionType === 'edge'
   const isMultiNode = hasNode && (state.selectedNodeCount ?? 1) > 1
+  const isSingleNode = hasNode && !isMultiNode
   const pasteLabel = hasEdge
     ? state.clipboardSummary ? `Paste ${state.clipboardSummary} on edge` : 'Paste on edge'
     : state.clipboardSummary ? `Paste ${state.clipboardSummary}` : 'Paste'
@@ -73,32 +71,31 @@ export function computeSelectionBarState(state: SelectionBarState): SelectionBar
   const visible = !state.editingLabel && (
     state.selectionType !== undefined
     || state.hasClipboard
-    || state.canUndo
-    || state.canRedo
-    || state.pendingAddNode
   )
 
   return {
     visible,
     buttons: {
-      undo: {
-        visible: true,
-        disabled: !state.canUndo,
-        label: state.canUndo && state.undoLabel
-          ? `Undo ${state.undoLabel.toLowerCase()}`
-          : 'Undo',
-      },
-      redo: {
-        visible: true,
-        disabled: !state.canRedo,
-        label: state.canRedo && state.redoLabel
-          ? `Redo ${state.redoLabel.toLowerCase()}`
-          : 'Redo',
-      },
       edit: {
-        visible: hasNode && !isMultiNode,
+        visible: isSingleNode,
         disabled: false,
         label: 'Edit label',
+      },
+      connect: {
+        visible: isSingleNode,
+        disabled: false,
+        pressed: Boolean(state.isConnectMode),
+        label: state.isConnectMode ? 'Cancel connect' : 'Connect',
+      },
+      details: {
+        visible: isSingleNode && Boolean(state.canInspectDetails),
+        disabled: false,
+        label: 'Details',
+      },
+      insert: {
+        visible: hasEdge,
+        disabled: false,
+        label: 'Insert node',
       },
       copy: {
         visible: hasNode,
@@ -110,26 +107,25 @@ export function computeSelectionBarState(state: SelectionBarState): SelectionBar
         disabled: false,
         label: 'Cut',
       },
-      insert: {
-        visible: hasEdge,
+      duplicate: {
+        visible: hasNode,
         disabled: false,
-        label: 'Insert node',
+        label: 'Duplicate',
       },
       paste: {
-        visible: hasNode || state.hasClipboard,
+        visible: state.hasClipboard,
         disabled: !state.hasClipboard,
         label: pasteLabel,
+      },
+      'clear-clipboard': {
+        visible: state.selectionType === undefined && state.hasClipboard,
+        disabled: false,
+        label: 'Clear clipboard',
       },
       delete: {
         visible: hasNode || hasEdge,
         disabled: false,
         label: deleteLabel,
-      },
-      add: {
-        visible: state.selectionType === undefined && (state.hasClipboard || state.pendingAddNode),
-        disabled: false,
-        pressed: state.pendingAddNode,
-        label: state.pendingAddNode ? 'Cancel add' : 'Add',
       },
     },
   }
@@ -141,11 +137,11 @@ interface ButtonDefaults {
 }
 
 /**
- * Contextual bottom action bar controller for touch/mobile devices.
+ * Universal contextual selection and clipboard action bar controller.
  *
  * Binds `[data-selection-action]` buttons inside a consumer-supplied toolbar
- * element and updates their visibility, disabled state, pressed state, and
- * accessible labels from `SelectionBarState`.
+ * element and renders as a floating bottom-center pill on wide containers or
+ * a docked footer below the viewport on narrow/short-landscape layouts.
  */
 export class GraphSelectionBar {
   private readonly buttons = new Map<SelectionBarAction, HTMLButtonElement>()
@@ -195,12 +191,11 @@ export class GraphSelectionBar {
 
       const wasFocused = document.activeElement === button
       this.onAction(action)
-      if (wasFocused && (button.hidden || button.disabled)) {
-        const siblingAction: SelectionBarAction = action === 'undo' ? 'redo' : 'undo'
-        const fallback = this.buttons.get(siblingAction)
-        if (fallback && !fallback.hidden && !fallback.disabled && !this.element.hidden) {
-          fallback.focus()
-        }
+      if (wasFocused && (button.hidden || button.disabled) && !this.element.hidden) {
+        const fallback = Array.from(this.buttons.values()).find(
+          (candidate) => !candidate.hidden && !candidate.disabled,
+        )
+        fallback?.focus()
       }
     }, { signal: listeners.signal })
   }
@@ -213,18 +208,6 @@ export class GraphSelectionBar {
       const buttonState = view.buttons[action]
       button.hidden = !buttonState.visible
       button.disabled = buttonState.disabled
-
-      if (action === 'undo' || action === 'redo') {
-        button.title = buttonState.label
-        button.setAttribute('aria-label', buttonState.label)
-        const count = action === 'undo' ? (state.undoCount ?? 0) : (state.redoCount ?? 0)
-        if (count > 0) {
-          button.dataset.badge = String(count)
-        } else {
-          delete button.dataset.badge
-        }
-        continue
-      }
 
       const defaults = this.defaults.get(action)
       if (action === 'paste' || action === 'delete') {
@@ -247,17 +230,14 @@ export class GraphSelectionBar {
         continue
       }
 
-      if (action === 'add') {
+      if (action === 'connect') {
         const pressed = Boolean(buttonState.pressed)
+        button.classList.toggle('btn-primary', pressed)
+        button.classList.toggle('btn-outline-primary', !pressed)
         button.classList.toggle('active', pressed)
         button.setAttribute('aria-pressed', String(pressed))
-        if (pressed) {
-          button.title = buttonState.label
-          button.setAttribute('aria-label', buttonState.label)
-        } else {
-          button.title = defaults?.title ?? buttonState.label
-          button.setAttribute('aria-label', defaults?.ariaLabel ?? buttonState.label)
-        }
+        button.title = pressed ? buttonState.label : (defaults?.title ?? buttonState.label)
+        button.setAttribute('aria-label', pressed ? buttonState.label : (defaults?.ariaLabel ?? buttonState.label))
         continue
       }
 

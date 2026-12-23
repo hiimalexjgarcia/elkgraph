@@ -42,9 +42,9 @@ const editor = new GraphEditor(root, graph, {
 })
 ```
 
-You can also supply your own markup with the matching `data-graph-role` attributes or legacy IDs. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The shortcuts panel opens by default on pointer devices, stays closed on narrow or touch-first devices, and can always be toggled from the toolbar. On touch-first devices it also lists the touch gestures. An optional `#empty-add-node` button adds the first node directly, and an optional `#empty-import-graph` button opens file import, so an empty-state card can offer primary actions.
+You can also supply your own markup with the matching `data-graph-role` attributes or legacy IDs. If present, the optional `#layout-direction-icon` and `#layout-algorithm-icon` elements get a `bi-*` class that matches the current layout selection. `GraphEditor` persists the selected layout direction (`graph-layout-direction`) and algorithm (`graph-layout-algorithm`) in `localStorage` across refreshes. The top toolbar stays on a single row at every width via a Priority+ overflow (`⋯`) menu (`#toolbar-overflow-toggle` / `#toolbar-overflow-menu`) that keeps core controls (`Add`, `Connect`, `Multi-select`, `Undo`, `Redo`) pinned and moves secondary controls into the popover as space tightens. The shortcuts panel starts closed on fresh sessions (and on narrow or touch-first viewports) and can always be toggled from the toolbar or with `?`. It anchors inside `#graph-viewport` and lists touch gestures when touch input is active. An optional `#empty-add-node` button adds the first node directly, and an optional `#empty-import-graph` button opens file import, so an empty-state card can offer primary actions.
 
-Fit-to-screen keeps at least `0.9` zoom on touch-first devices so node labels stay legible; when the graph is larger than the viewport it is pannable and pinch-zoomable below that point.
+Fit-to-screen keeps viewport-aware minimum zoom floors on touch input (`0.85` on compact portrait phones `< 576px`, `0.75` on narrow screens `576–767px`, `0.65` on tablets `>= 768px`, and `0.55` on short landscape phones `<= 500px` tall) so node labels stay legible while avoiding clipped graphs; pointer devices can fit down to `0.25`. Plain wheel / two-finger trackpad scrolling pans the canvas, while `Ctrl/Cmd+Wheel` and pinch zoom.
 
 ## Undo, redo and clipboard
 
@@ -68,9 +68,17 @@ Every action is also in the node, edge, and empty-space context menus (with keyb
 - The edge context menu offers **Paste ... here** to insert the pasted fragment between the edge's connected nodes (and pasting via `Ctrl/Cmd+V` or the touch selection bar **Paste** button while an edge is selected does the same).
 - On desktop viewports, the status row shows the active clipboard summary with a quick clear button; newly pasted nodes pulse briefly to highlight where they landed.
 
-The optional `#undo-last` and `#redo-last` buttons live in a `.graph-history` element; they are disabled when the matching stack is empty and expose the action name in their tooltip.
+The `#undo-last` and `#redo-last` buttons live permanently in the top toolbar's `.graph-history` group with count badges; they are disabled when the matching stack is empty and expose the action name in their tooltip.
 
-On touch and narrow viewports, an optional `#graph-selection-bar` element containing `[data-selection-action]` buttons (`undo`, `redo`, `edit`, `copy`, `cut`, `insert`, `paste`, `delete`, `add`) acts as a bottom contextual toolbar. When `#graph-selection-bar` is present, it replaces the status-row `#graph-history` buttons on coarse/narrow viewports and automatically hides while inline label editing is active.
+An optional `#graph-selection-bar` element containing `[data-selection-action]` buttons (`edit`, `connect`, `details`, `insert`, `copy`, `cut`, `duplicate`, `paste`, `clear-clipboard`, `delete`) acts as a universal contextual selection and clipboard bar inside `.graph-workspace`:
+
+- **Desktop / wide tablet (`>= 992px` container width):** floating bottom-center pill with icons and labels.
+- **Tablet / compact desktop (`768–991px`):** compact icon-only floating bottom-center pill that clears the bottom-left zoom HUD.
+- **Narrow (`<= 767px`) or short landscape (`<= 500px` tall):** docked footer below `#graph-viewport` (stacking icon over label at `<= 575px`).
+
+When `includeSelectionBar` is `true` (default), `#edit-selected` and `#delete-selected` are omitted from the top toolbar to avoid duplication; pass `includeSelectionBar: false` to keep them in the top toolbar. The bar automatically hides while inline label editing is active.
+
+Input modality is tracked live via `InputModalityTracker` (`data-input-mode="touch" | "pointer"`, `data-has-keyboard="true" | "false"`), and endpoint drag-to-connect stays enabled for mouse and pen/stylus even on coarse-primary tablets (ignoring only finger `touch` presses on endpoints). Press `I` or click **Details** in the selection bar to open `GraphNodeDetailsPopover` on any device.
 
 Copy takes the selected nodes and any edges whose endpoints are both inside the selection. Cut also takes incident edges, and paste reconnects them; edges whose endpoint is gone or that would duplicate or create a cycle are skipped. Once a cut fragment is pasted, subsequent pastes downgrade to copies so they do not re-wire incident edges or re-import the stale cut payload. Pasted nodes get new IDs and de-duplicated `(copy)` labels (without nesting `(copy) (copy)`) when an identical label already exists. Pass `transformPastedNode(node, kind)` in `GraphEditorOptions` to customize or reset domain fields on pasted copies.
 
@@ -234,8 +242,8 @@ canvas.mount()
 `GraphCanvas` and `GraphEditor` support first-class node decoration and accessible-label hooks alongside the `graph-rendered` event:
 
 - `decorateNode(element, node, context)` runs after scene sync and inline label edits; `context.recordHistory(...)` records custom mutations in the shared undo stack and `context.refreshNodes()` re-syncs all node decorations without re-running layout.
-- `nodeRole`, `getNodeAriaLabel`, and `getNodeDetails` customize each `<graph-node>` element's ARIA role, accessible name, and touch details card metadata.
-- `<graph-node>` provides a `<slot name="start">` leading slot (with a 44 px touch-target area) alongside the default slot, sets native `title` hover tooltips on `.graph-node-label`, fades clipped labels (`.graph-node-label-truncated`), and opens a touch-only `GraphNodeDetailsPopover` when a clipped label is tapped (disable with `enableNodeDetailsPopover: false`).
+- `nodeRole`, `getNodeAriaLabel`, and `getNodeDetails(node, graph, context)` customize each `<graph-node>` element's ARIA role, accessible name, and details card metadata (including optional `renderExtra(container)` controls for touch-friendly editing inside the popover).
+- `<graph-node>` provides a `<slot name="start">` leading slot (with a 44 px touch-target area) alongside the default slot, sets native `title` hover tooltips on `.graph-node-label`, fades clipped labels (`.graph-node-label-truncated`), and opens `GraphNodeDetailsPopover` on touch taps on clipped labels, via the selection bar **Details** button, or with `I` (disable with `enableNodeDetailsPopover: false`).
 
 ```ts
 const editor = new GraphEditor(root, graph, {

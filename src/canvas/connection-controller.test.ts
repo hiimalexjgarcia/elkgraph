@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Graph } from '../graph/graph'
-import { classifyConnectionDrop, connectNodes } from './connection-controller'
+import { classifyConnectionDrop, connectNodes, GraphConnectionController } from './connection-controller'
 
 function graphFixture(): Graph {
   return new Graph(
@@ -53,5 +53,69 @@ describe('connectNodes', () => {
       message: 'Those nodes are already connected.',
     })
     expect(graph.edges).toHaveLength(2)
+  })
+})
+
+describe('GraphConnectionController pointer filtering', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('ignores touch presses on endpoints while allowing mouse and pen drags', () => {
+    const listeners = new Map<string, (event: unknown) => void>()
+    const container = {
+      addEventListener: (type: string, cb: (event: unknown) => void) => listeners.set(type, cb),
+      removeEventListener: (type: string) => listeners.delete(type),
+      dataset: { layoutDirection: 'DOWN' },
+    } as unknown as HTMLDivElement
+
+    class FakeElement {
+      localName = ''
+      classList = { contains: (cls: string) => cls === 'graph-endpoint', add: () => {}, remove: () => {} }
+    }
+    vi.stubGlobal('HTMLElement', FakeElement)
+    vi.stubGlobal('HTMLInputElement', class {})
+    vi.stubGlobal('HTMLTextAreaElement', class {})
+
+    const endpoint = new FakeElement()
+    const node = new FakeElement() as unknown as {
+      id: string
+      localName: string
+      setPointerCapture: ReturnType<typeof vi.fn>
+      hasPointerCapture: () => boolean
+      releasePointerCapture: () => void
+      classList: { contains: (cls: string) => boolean; add: () => void; remove: () => void }
+    }
+    node.id = 'a'
+    node.localName = 'graph-node'
+    node.setPointerCapture = vi.fn()
+    node.hasPointerCapture = () => false
+    node.releasePointerCapture = () => {}
+    node.classList = { contains: () => false, add: () => {}, remove: () => {} }
+
+    const controller = new GraphConnectionController({
+      graph: graphFixture(),
+      container,
+      canvasPointFromClient: () => undefined,
+      addConnectedNode: async () => { throw new Error('unused') },
+      render: () => {},
+      onStatus: () => {},
+      onSelectNode: () => {},
+      suppressClick: () => {},
+    })
+    controller.mount()
+
+    const down = listeners.get('pointerdown')!
+    down({ pointerType: 'touch', button: 0, pointerId: 1, clientX: 0, clientY: 0, composedPath: () => [endpoint, node] })
+    expect(node.setPointerCapture).not.toHaveBeenCalled()
+
+    down({ pointerType: 'pen', button: 0, pointerId: 2, clientX: 0, clientY: 0, composedPath: () => [endpoint, node] })
+    expect(node.setPointerCapture).toHaveBeenCalledWith(2)
+    listeners.get('pointercancel')?.({ pointerId: 2 })
+
+    down({ pointerType: 'mouse', button: 0, pointerId: 3, clientX: 0, clientY: 0, composedPath: () => [endpoint, node] })
+    expect(node.setPointerCapture).toHaveBeenCalledWith(3)
+
+    controller.dispose()
   })
 })

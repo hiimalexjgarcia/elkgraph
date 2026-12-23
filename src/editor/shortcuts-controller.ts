@@ -18,6 +18,8 @@ export interface GraphShortcutsControllerOptions {
   isOverlayOpen: () => boolean
   onToggleAddNode: () => void
   onCancelPendingAddNode: () => boolean
+  onCancelMultiSelect?: () => boolean
+  onOpenNodeDetails?: () => void
   onUndo: () => void
   onRedo: () => void
   onSelectAll: () => void
@@ -191,18 +193,14 @@ export class GraphShortcutsController {
         event.preventDefault()
         this.options.selection.editSelection()
         break
+      case 'i':
+      case 'I':
+        event.preventDefault()
+        this.options.onOpenNodeDetails?.()
+        break
       case 'c':
       case 'C':
         event.preventDefault()
-        if (!this.options.selection.selectedNodeId) {
-          this.options.onStatus(
-            this.options.selection.selectionType === 'node'
-              ? `Select a single ${this.options.labels.item} to connect.`
-              : `Select a ${this.options.labels.item} first, then press C to connect.`,
-            { transient: true },
-          )
-          break
-        }
         this.options.selection.toggleConnectMode()
         break
       case 'f':
@@ -230,6 +228,9 @@ export class GraphShortcutsController {
           break
         }
         if (this.options.selection.cancelConnectMode()) {
+          break
+        }
+        if (this.options.onCancelMultiSelect?.()) {
           break
         }
         if (this.options.shortcutsPanel && !this.options.shortcutsPanel.hidden) {
