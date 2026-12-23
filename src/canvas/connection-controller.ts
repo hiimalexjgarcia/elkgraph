@@ -157,6 +157,9 @@ export class GraphConnectionController {
   }
 
   private readonly pointerDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      return
+    }
     if (event.pointerType === 'mouse' && event.button !== 0) {
       return
     }

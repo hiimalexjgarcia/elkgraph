@@ -19,6 +19,7 @@ export type GraphEditorMenuAction =
   | { type: 'paste-on-edge'; edgeId: string }
   | { type: 'paste-after-node'; nodeId: string }
   | { type: 'add-node'; position: GraphPosition }
+  | { type: 'select-all' }
   | { type: 'connect-node'; nodeId: string }
   | { type: 'copy-node' }
   | { type: 'cut-node' }
@@ -112,9 +113,10 @@ export function buildCanvasMenuItems(options: {
   position: GraphPosition
   labels: ResolvedEditorLabels
   clipboardTarget?: string
+  canSelectAll?: boolean
   shortcutHint: ShortcutHintFn
 }): GraphContextMenuItem<GraphEditorMenuAction>[] {
-  const { position, labels, clipboardTarget, shortcutHint } = options
+  const { position, labels, clipboardTarget, canSelectAll, shortcutHint } = options
   return [
     ...(clipboardTarget
       ? [{
@@ -128,6 +130,14 @@ export function buildCanvasMenuItems(options: {
       action: { type: 'add-node', position },
       shortcut: shortcutHint('N', false),
     },
+    ...(canSelectAll
+      ? [{
+        label: `Select all ${labels.items}`,
+        action: { type: 'select-all' as const },
+        shortcut: shortcutHint('A'),
+        dividerBefore: true,
+      }]
+      : []),
   ]
 }
 
@@ -172,12 +182,19 @@ export class GraphContextMenu<TAction> {
     return !this.element.hidden
   }
 
-  show(items: GraphContextMenuItem<TAction>[], x: number, y: number, returnFocusTarget: HTMLElement | SVGPathElement): void {
+  show(
+    items: GraphContextMenuItem<TAction>[],
+    x: number,
+    y: number,
+    returnFocusTarget: HTMLElement | SVGPathElement,
+    options: { touchMode?: boolean; bottomInset?: number } = {},
+  ): void {
     if (this.disposed) {
       throw new Error('Cannot show a disposed graph context menu')
     }
 
     this.returnFocusTarget = returnFocusTarget
+    this.element.classList.toggle('graph-context-menu--touch', Boolean(options.touchMode))
     const children: HTMLElement[] = []
     items.forEach(({ label, action, destructive, shortcut, dividerBefore, restoreFocus }, index) => {
       if (dividerBefore && index > 0) {
@@ -217,8 +234,10 @@ export class GraphContextMenu<TAction> {
     this.element.classList.add('show')
     const bounds = this.element.getBoundingClientRect()
     const margin = 8
+    const bottomInset = Math.max(0, options.bottomInset ?? 0)
+    const maxTop = Math.max(margin, window.innerHeight - bounds.height - margin - bottomInset)
     this.element.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - bounds.width - margin))}px`
-    this.element.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - bounds.height - margin))}px`
+    this.element.style.top = `${Math.max(margin, Math.min(y, maxTop))}px`
     this.element.querySelector<HTMLButtonElement>('button')?.focus()
   }
 

@@ -31,22 +31,49 @@ interface PinchStart {
 
 const minimumZoom = 0.25
 const maximumZoom = 2.5
-/**
- * Touch screens stop fitting below this zoom: at ~0.55 the 100x50 nodes render
- * at ~55x28 CSS px, which makes 12.8px labels and 44px targets unusable. The
- * graph is pannable instead.
- */
-const minimumTouchFitZoom = 0.9
+const minimumTouchFitZoomCompact = 0.85
+const minimumTouchFitZoomNarrow = 0.75
+const minimumTouchFitZoomTablet = 0.65
+const minimumTouchFitZoomLandscape = 0.55
 const wheelZoomFactor = 1.1
 const buttonZoomFactor = 1.2
 const fitViewportPadding = 24
 const panMoveThresholdPx = 8
 
-export class GraphViewportController {
-  private readonly pointers = new Map<number, Point>()
-  private readonly coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+/**
+ * Compute the lower zoom bound for `fitToScreen()`. Pointer layouts can fit
+ * all the way down to `0.25`, while touch layouts balance legibility with
+ * avoiding clipped graphs across phones, tablets, and short landscape screens.
+ */
+export function computeMinimumFitZoom(
+  viewportWidth: number,
+  viewportHeight: number,
+  isTouch: boolean,
+): number {
+  if (!isTouch) {
+    return minimumZoom
+  }
+  if (viewportHeight > 0 && viewportHeight <= 500 && viewportWidth > viewportHeight) {
+    return minimumTouchFitZoomLandscape
+  }
+  if (viewportWidth > 0 && viewportWidth < 576) {
+    return minimumTouchFitZoomCompact
+  }
+  if (viewportWidth > 0 && viewportWidth < 768) {
+    return minimumTouchFitZoomNarrow
+  }
+  return minimumTouchFitZoomTablet
+}
+
+function defaultIsTouchMode(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(pointer: coarse)').matches
     : false
+}
+
+export class GraphViewportController {
+  private readonly pointers = new Map<number, Point>()
+  private readonly isTouchMode: () => boolean
   private zoom = 1
   private pan: Point = { x: 0, y: 0 }
   private contentOrigin: Point = { x: 0, y: 0 }
@@ -62,6 +89,8 @@ export class GraphViewportController {
   private hasManualViewChange = false
   private lastViewportWidth = 0
   private lastViewportHeight = 0
+  private lastWindowWidth = 0
+  private lastWindowHeight = 0
   private mounted = false
   private disposed = false
 
@@ -81,10 +110,26 @@ export class GraphViewportController {
     event.stopImmediatePropagation()
   }
   private readonly wheelListener = (event: WheelEvent): void => {
+    if (isViewportOverlayPath(event.composedPath())) {
+      return
+    }
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault()
       this.zoomAt(this.zoom * (event.deltaY < 0 ? wheelZoomFactor : 1 / wheelZoomFactor), event.clientX, event.clientY)
+      return
     }
+    event.preventDefault()
+    const scale = event.deltaMode === 1
+      ? 16
+      : event.deltaMode === 2
+        ? this.viewport.clientHeight || 400
+        : 1
+    this.pan = {
+      x: this.pan.x - event.deltaX * scale,
+      y: this.pan.y - event.deltaY * scale,
+    }
+    this.hasManualViewChange = true
+    this.updateTransform()
   }
   private readonly resizeListener = (): void => this.handleViewportResize()
 
@@ -93,7 +138,10 @@ export class GraphViewportController {
     private readonly surface: HTMLDivElement,
     private readonly canvas: HTMLDivElement,
     private readonly onZoomChange: (zoom: number, options?: { silent?: boolean }) => void,
-  ) {}
+    isTouchMode: () => boolean = defaultIsTouchMode,
+  ) {
+    this.isTouchMode = isTouchMode
+  }
 
   mount(): void {
     if (this.disposed) {
@@ -105,6 +153,8 @@ export class GraphViewportController {
     this.mounted = true
     this.lastViewportWidth = this.viewport.clientWidth
     this.lastViewportHeight = this.viewport.clientHeight
+    this.lastWindowWidth = typeof window !== 'undefined' ? window.innerWidth : 0
+    this.lastWindowHeight = typeof window !== 'undefined' ? window.innerHeight : 0
     this.viewport.addEventListener('pointerdown', this.pointerDownListener)
     this.viewport.addEventListener('pointermove', this.pointerMoveListener)
     this.viewport.addEventListener('pointerup', this.pointerEndListener)
@@ -212,7 +262,11 @@ export class GraphViewportController {
       (this.viewport.clientHeight - fitViewportPadding) / boundsHeight,
       1,
     )
-    const lowerBound = this.coarsePointer ? minimumTouchFitZoom : minimumZoom
+    const lowerBound = computeMinimumFitZoom(
+      this.viewport.clientWidth,
+      this.viewport.clientHeight,
+      this.isTouchMode(),
+    )
     this.zoom = Math.max(lowerBound, Math.min(maximumZoom, scale))
     const centerX = this.contentOrigin.x + boundsWidth / 2
     const centerY = this.contentOrigin.y + boundsHeight / 2
@@ -358,11 +412,22 @@ export class GraphViewportController {
   private handleViewportResize(): void {
     const width = this.viewport.clientWidth
     const height = this.viewport.clientHeight
+    const winWidth = typeof window !== 'undefined' ? window.innerWidth : 0
+    const winHeight = typeof window !== 'undefined' ? window.innerHeight : 0
     if (width > 0 && height > 0 && (width !== this.lastViewportWidth || height !== this.lastViewportHeight)) {
       const prevWidth = this.lastViewportWidth
       const prevHeight = this.lastViewportHeight
+      const windowResized = winWidth !== this.lastWindowWidth || winHeight !== this.lastWindowHeight
       this.lastViewportWidth = width
       this.lastViewportHeight = height
+      this.lastWindowWidth = winWidth
+      this.lastWindowHeight = winHeight
+      // Internal vertical chrome changes (such as the docked selection bar
+      // opening or closing) must not re-fit or shift nodes under the user's pointer.
+      if (!windowResized && prevWidth > 0 && width === prevWidth) {
+        this.updateSurfaceSize()
+        return
+      }
       if (!this.hasManualViewChange && this.contentWidth > 0) {
         this.fitToScreen({ silent: true })
         return

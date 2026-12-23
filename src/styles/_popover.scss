@@ -42,6 +42,14 @@
     overflow-wrap: anywhere;
 }
 
+.graph-node-details__extra {
+    margin-bottom: 0.75rem;
+}
+
+.graph-node-details__extra[hidden] {
+    display: none;
+}
+
 .graph-node-details__close {
     display: inline-flex;
     align-items: center;

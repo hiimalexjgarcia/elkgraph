@@ -277,14 +277,11 @@ graph-node,
 }
 
 @media (pointer: coarse) {
-    /* Endpoints are visual-only on touch (pointer-events: none) so the node
-       body stays fully grabbable for dragging and double-tap; connecting uses
-       the dedicated Connect mode. Hide the dots by default so they do not read
-       as draggable handles, and reveal them only while Connect mode is active
-       as a cue for where connections attach. */
+    /* Hide endpoints by default on coarse-primary devices so they do not read
+       as draggable handles under a finger, while keeping pointer-events enabled
+       so pen/stylus and trackpad users can still drag connections directly. */
     .graph-endpoint {
         opacity: 0;
-        pointer-events: none;
     }
 
     .graph-connect-mode .graph-endpoint {
@@ -304,7 +301,7 @@ graph-node,
 
 /* Landscape phones: reclaim vertical space so the canvas is not cramped
    and the page does not scroll. */
-@media (max-height: 480px) and (orientation: landscape) {
+@media (max-height: 500px) and (orientation: landscape) {
     .graph-viewport {
         min-height: 0;
         /* Leave room for the toolbar and status row so the page does not

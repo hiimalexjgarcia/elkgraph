@@ -3,8 +3,9 @@ import { GraphHistory, type GraphSnapshot } from '../graph/graph-history'
 import type { GraphImportResult } from '../graph/graph-serialization'
 import { nodePositionFromCenter, unclampedNodePositionFromCenter } from '../graph/node-geometry'
 import { algorithmSupportsDirection, type LayoutAlgorithm, type LayoutDirection } from '../layout/elk-layout'
-import { GraphCanvas, type NodeDecorator } from '../canvas/graph-canvas'
+import { GraphCanvas, type NodeDecorator, type NodeDecorationContext } from '../canvas/graph-canvas'
 import type { NodeDetailsContent } from '../canvas/node-details-popover'
+import { InputModalityTracker } from '../dom/input-modality'
 import { edgeFromPath, isInteractivePath, isViewportOverlayPath, nodeFromPath, nodeFromPathOrPoint } from '../dom/interaction'
 import {
   readStoredLayoutAlgorithm,
@@ -37,6 +38,7 @@ import { GraphMarqueeSelectionController } from './marquee-controller'
 import { GraphSelectionBar, type SelectionBarAction } from './selection-bar'
 import { GraphSelectionController } from './selection-controller'
 import { GraphShortcutsController } from './shortcuts-controller'
+import { GraphToolbarOverflow } from './toolbar-overflow'
 
 /** How long the transient "Zoom N%" status stays before it is cleared. */
 const zoomStatusDurationMs = 1500
@@ -82,9 +84,9 @@ export interface GraphEditorOptions<TNode extends GraphNode = GraphNode> {
   getNodeAriaLabel?: (node: TNode, graph: Graph<TNode>) => string
   /** Custom ARIA role applied to `<graph-node>` elements (defaults to `"button"`). */
   nodeRole?: string
-  /** Optional provider for touch details popover metadata on truncated labels. */
-  getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
-  /** Set to `false` to disable the built-in touch details popover for clipped labels. */
+  /** Optional provider for details popover metadata and extra controls. */
+  getNodeDetails?: (node: TNode, graph: Graph<TNode>, context?: NodeDecorationContext<TNode>) => NodeDetailsContent
+  /** Set to `false` to disable the built-in details popover for nodes. */
   enableNodeDetailsPopover?: boolean
   /** Optional hook run on each newly created node during paste/duplicate. */
   transformPastedNode?: PastedNodeTransform<TNode>
@@ -128,22 +130,30 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   private readonly marquee: GraphMarqueeSelectionController
   private readonly contextMenu: GraphContextMenu<GraphEditorMenuAction>
   private readonly selectionBar?: GraphSelectionBar
-  /** Touch-first devices get tap/long-press wording instead of mouse/keyboard hints. */
-  private readonly coarsePointer = window.matchMedia('(hover: none), (pointer: coarse)').matches
+  private readonly toolbarOverflow?: GraphToolbarOverflow
+  private readonly modality: InputModalityTracker
+  private readonly enableNodeDetailsPopover: boolean
+  private readonly hasNodeDetailsProvider: boolean
   private readonly longPress = new LongPressDetector({
-    onLongPress: (path, x, y) => this.showContextMenuAt(path, x, y),
-    onTap: (event) => this.handleCanvasClick(event),
+    onLongPress: (path, x, y) => {
+      this.canvas.suppressClickOnce()
+      this.showContextMenuAt(path, x, y)
+    },
+    onTap: (event) => this.handleTouchTap(event),
   })
 
   private mounted = false
   private disposed = false
   private pendingAddNode = false
   private editingLabel = false
+  private handledTouchTap = false
+  private handledTouchTapTimer?: number
   private statusTimer?: number
   private pendingLabelSnapshot?: GraphSnapshot
   private listenerController?: AbortController
   private unsubscribeHistory?: () => void
   private unsubscribeClipboard?: () => void
+  private unsubscribeModality?: () => void
 
   constructor(
     root: HTMLElement,
@@ -170,6 +180,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.elements = resolveEditorElements(root)
     restoreSelectValue(this.elements.layoutDirectionSelect, readStoredLayoutDirection())
     restoreSelectValue(this.elements.layoutAlgorithmSelect, readStoredLayoutAlgorithm())
+    this.enableNodeDetailsPopover = options.enableNodeDetailsPopover !== false
+    this.hasNodeDetailsProvider = Boolean(options.getNodeDetails)
+    this.modality = new InputModalityTracker(root)
 
     this.history = new GraphHistory(graph)
     this.clipboard = new GraphClipboard()
@@ -190,6 +203,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         itemLabel: this.labels.item,
         getNodeDetails: options.getNodeDetails,
         enableNodeDetailsPopover: options.enableNodeDetailsPopover,
+        isTouchMode: () => this.modality.isTouch,
         onZoomChange: (zoom) => this.syncZoomLevel(zoom),
       },
     )
@@ -200,8 +214,14 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       canvas: this.canvas,
       history: this.history,
       labels: this.labels,
-      coarsePointer: this.coarsePointer,
+      isTouchMode: () => this.modality.isTouch,
       onBeforeEnterConnectMode: () => {
+        if (this.pendingAddNode) {
+          this.pendingAddNode = false
+          this.syncAddNodeButton()
+        }
+      },
+      onBeforeEnterMultiSelectMode: () => {
         if (this.pendingAddNode) {
           this.pendingAddNode = false
           this.syncAddNodeButton()
@@ -209,11 +229,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       },
       buttons: {
         connect: this.elements.connectModeButton,
+        multiSelect: this.elements.multiSelectModeButton,
         edit: this.elements.editSelectedButton,
         delete: this.elements.deleteSelectedButton,
         insert: this.elements.insertSelectedButton,
       },
       onSelectionChange: () => this.syncAddNodeButton(),
+      onModeChange: () => this.syncSelectionBar(),
       onSelectionStatus: (message) => this.setSelectionStatus(message),
       onStatus: (message, statusOptions) => this.setStatus(message, statusOptions),
     })
@@ -269,9 +291,12 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       canvas: this.canvas,
       isOverlayOpen: () => this.importExport.isModalOpen
         || this.contextMenu.isOpen
+        || Boolean(this.toolbarOverflow?.isOpen)
         || Boolean(document.querySelector('.modal.show, .dropdown-menu[role="menu"]:not([hidden])')),
       onToggleAddNode: () => this.toggleAddNodePlacement(),
       onCancelPendingAddNode: () => this.cancelPendingAddNode(),
+      onCancelMultiSelect: () => this.selection.cancelMultiSelectMode(),
+      onOpenNodeDetails: () => this.openSelectedNodeDetails(),
       onUndo: () => this.undo(),
       onRedo: () => this.redo(),
       onSelectAll: () => this.selectAll(),
@@ -297,6 +322,18 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       )
       this.root.classList.add('graph-editor--has-selection-bar')
     }
+
+    if (this.elements.toolbar && this.elements.toolbarOverflowToggle && this.elements.toolbarOverflowMenu) {
+      this.toolbarOverflow = new GraphToolbarOverflow({
+        toolbar: this.elements.toolbar,
+        toggleButton: this.elements.toolbarOverflowToggle,
+        menu: this.elements.toolbarOverflowMenu,
+      })
+    }
+
+    this.unsubscribeModality = this.modality.subscribe(() => {
+      this.syncAddNodeButton()
+    })
 
     this.unsubscribeHistory = this.history.subscribe(() => {
       this.syncHistoryButtons()
@@ -330,7 +367,15 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     // land on the surface/viewport, outside #graph-canvas — still reach the
     // click/long-press handlers (e.g. Connect-mode "tap empty area").
     viewport.addEventListener('contextmenu', (event) => this.showContextMenu(event), { signal })
-    viewport.addEventListener('click', (event) => this.handleCanvasClick(event), { signal })
+    viewport.addEventListener('click', (event) => {
+      if (this.handledTouchTap) {
+        this.handledTouchTap = false
+        window.clearTimeout(this.handledTouchTapTimer)
+        this.handledTouchTapTimer = undefined
+        return
+      }
+      this.handleCanvasClick(event)
+    }, { signal })
     viewport.addEventListener('dblclick', (event) => {
       const edge = edgeFromPath(event.composedPath())
       if (edge?.dataset.edgeId) {
@@ -377,8 +422,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.elements.connectModeButton.addEventListener('click', () => {
       this.selection.toggleConnectMode()
     }, { signal })
-    this.elements.editSelectedButton.addEventListener('click', () => this.selection.editSelection(), { signal })
-    this.elements.deleteSelectedButton.addEventListener('click', () => {
+    this.elements.multiSelectModeButton?.addEventListener('click', () => {
+      this.selection.toggleMultiSelectMode()
+    }, { signal })
+    this.elements.editSelectedButton?.addEventListener('click', () => this.selection.editSelection(), { signal })
+    this.elements.deleteSelectedButton?.addEventListener('click', () => {
       this.selection.deleteSelection()
       this.focusAddNode()
     }, { signal })
@@ -442,11 +490,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       }, { signal })
     }
 
+    this.modality.mount()
     this.importExport.mount(signal)
     this.shortcuts.mount(signal)
     this.canvas.mount()
     this.marquee.mount()
     this.selectionBar?.mount()
+    this.toolbarOverflow?.mount()
 
     this.syncAddNodeButton()
     this.syncLayoutIcons()
@@ -464,13 +514,20 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.longPress.dispose()
     window.clearTimeout(this.statusTimer)
     this.statusTimer = undefined
+    window.clearTimeout(this.handledTouchTapTimer)
+    this.handledTouchTapTimer = undefined
+    this.handledTouchTap = false
     this.shortcuts.dispose()
     this.importExport.dispose()
+    this.unsubscribeModality?.()
+    this.unsubscribeModality = undefined
+    this.modality.dispose()
     this.unsubscribeHistory?.()
     this.unsubscribeHistory = undefined
     this.unsubscribeClipboard?.()
     this.unsubscribeClipboard = undefined
     this.listenerController?.abort()
+    this.toolbarOverflow?.dispose()
     this.selectionBar?.dispose()
     this.root.classList.remove('graph-editor--has-selection-bar')
     this.contextMenu.dispose()
@@ -582,6 +639,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         : `Undo (${shortcut})`
       this.elements.undoButton.title = title
       this.elements.undoButton.setAttribute('aria-label', title)
+      if (this.history.undoCount > 0) {
+        this.elements.undoButton.dataset.badge = String(this.history.undoCount)
+      } else {
+        delete this.elements.undoButton.dataset.badge
+      }
     }
     if (this.elements.redoButton) {
       this.elements.redoButton.disabled = !canRedo
@@ -591,6 +653,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         : `Redo (${shortcut})`
       this.elements.redoButton.title = title
       this.elements.redoButton.setAttribute('aria-label', title)
+      if (this.history.redoCount > 0) {
+        this.elements.redoButton.dataset.badge = String(this.history.redoCount)
+      } else {
+        delete this.elements.redoButton.dataset.badge
+      }
     }
   }
 
@@ -615,11 +682,15 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     const empty = this.graph.nodes.length === 0
     if (empty) {
       this.selection.cancelConnectMode({ silent: true })
+      this.selection.cancelMultiSelectMode({ silent: true })
     }
     this.elements.connectModeButton.disabled = empty
     this.elements.connectModeButton.title = empty
       ? `Add a ${this.labels.item} first to connect`
-      : this.selection.selectedNodeId ? 'Connect (C)' : `Select a ${this.labels.item}, then connect (C)`
+      : this.selection.selectedNodeId ? 'Connect (C)' : `Connect ${this.labels.items} (C)`
+    if (this.elements.multiSelectModeButton) {
+      this.elements.multiSelectModeButton.disabled = empty
+    }
     if (this.elements.exportGraphButton) {
       this.elements.exportGraphButton.disabled = empty
     }
@@ -646,10 +717,11 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.pendingAddNode = !this.pendingAddNode
     if (this.pendingAddNode) {
       this.selection.cancelConnectMode({ silent: true })
+      this.selection.cancelMultiSelectMode({ silent: true })
     }
     this.syncAddNodeButton()
     if (this.pendingAddNode) {
-      const placingMessage = this.coarsePointer
+      const placingMessage = this.modality.isTouch
         ? `Tap an empty area to place the ${this.labels.item}. Tap Add again to cancel.`
         : `Click an empty area to place the ${this.labels.item}. Press Esc to cancel.`
       this.setStatus(placingMessage)
@@ -689,17 +761,17 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     addNodeButton.classList.toggle('active', this.pendingAddNode)
     addNodeButton.setAttribute('aria-pressed', String(this.pendingAddNode))
     if (this.pendingAddNode) {
-      addNodeButton.title = this.coarsePointer
+      addNodeButton.title = this.modality.isTouch
         ? `Cancel adding ${this.labels.item}`
         : `Cancel add ${this.labels.item} (Esc)`
       addNodeButton.setAttribute('aria-label', `Cancel adding ${this.labels.item}`)
     } else if (isEdgeSelected) {
-      addNodeButton.title = this.coarsePointer
+      addNodeButton.title = this.modality.isTouch
         ? `Insert ${this.labels.item} on selected edge`
         : `Insert ${this.labels.item} on selected edge (N)`
       addNodeButton.setAttribute('aria-label', `Insert ${this.labels.item} on selected edge`)
     } else {
-      addNodeButton.title = this.coarsePointer
+      addNodeButton.title = this.modality.isTouch
         ? `Add ${this.labels.item}`
         : `Add ${this.labels.item} (N)`
       addNodeButton.setAttribute('aria-label', `Add ${this.labels.item}`)
@@ -735,11 +807,13 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
           position,
           labels: this.labels,
           clipboardTarget: this.clipboard.hasContent ? this.clipboardTarget() : undefined,
+          canSelectAll: this.graph.nodes.length > 0,
           shortcutHint: (key, withMod) => this.shortcutHint(key, withMod),
         }),
         x,
         y,
         this.elements.addNodeButton,
+        this.contextMenuOptions(),
       )
     }
   }
@@ -764,6 +838,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       menuX,
       menuY,
       node,
+      this.contextMenuOptions(),
     )
   }
 
@@ -784,6 +859,7 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       x || bounds.left,
       y || bounds.bottom,
       edge,
+      this.contextMenuOptions(),
     )
   }
 
@@ -815,6 +891,9 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       case 'add-node':
         this.placeNode(action.position)
         break
+      case 'select-all':
+        this.selectAll()
+        break
       case 'copy-node':
         this.copySelection()
         break
@@ -834,6 +913,20 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
         void this.pasteAfterNode(action.nodeId)
         break
     }
+  }
+
+  private handleTouchTap(event: PointerEvent): void {
+    // `touch-action: none` allows browsers to synthesize a follow-up `click`
+    // after `pointerup:touch`; flag it so `viewport`'s click listener skips
+    // running `handleCanvasClick` twice while letting `click` still bubble to
+    // `#graph-canvas` for `GraphNodeDetailsPopover`.
+    this.handledTouchTap = true
+    window.clearTimeout(this.handledTouchTapTimer)
+    this.handledTouchTapTimer = window.setTimeout(() => {
+      this.handledTouchTap = false
+      this.handledTouchTapTimer = undefined
+    }, 400)
+    this.handleCanvasClick(event)
   }
 
   private handleCanvasClick(event: MouseEvent): void {
@@ -954,10 +1047,52 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
   }
 
   private shortcutHint(key: string, withMod = true): string | undefined {
-    if (this.coarsePointer) {
+    if (!this.modality.hasKeyboard) {
       return undefined
     }
     return withMod ? `${this.modKey}${key}` : key
+  }
+
+  private contextMenuOptions(): { touchMode: boolean; bottomInset: number } {
+    return {
+      touchMode: this.modality.isTouch,
+      bottomInset: this.getDockedSelectionBarHeight(),
+    }
+  }
+
+  private getDockedSelectionBarHeight(): number {
+    const bar = this.elements.selectionBarElement
+    if (!bar || bar.hidden) {
+      return 0
+    }
+    const style = window.getComputedStyle(bar)
+    if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') {
+      return 0
+    }
+    return Math.round(bar.getBoundingClientRect().height)
+  }
+
+  private openSelectedNodeDetails(): void {
+    const nodeId = this.selection.selectedNodeId
+    if (!nodeId) {
+      this.setStatus(`Select a single ${this.labels.item} to inspect details.`, { transient: true })
+      return
+    }
+    this.canvas.openNodeDetails(nodeId)
+  }
+
+  private canInspectSelectedNode(): boolean {
+    if (!this.enableNodeDetailsPopover) {
+      return false
+    }
+    const nodeId = this.selection.selectedNodeId
+    if (!nodeId) {
+      return false
+    }
+    if (this.hasNodeDetailsProvider) {
+      return true
+    }
+    return Boolean(this.canvas.getNodeElement(nodeId)?.classList.contains('graph-node-label-truncated'))
   }
 
   private focusAddNode(): void {
@@ -968,30 +1103,25 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
     this.selectionBar?.update({
       selectionType: this.selection.selectionType,
       selectedNodeCount: this.selection.selectedNodeIds.length,
-      canUndo: this.history.canUndo,
-      canRedo: this.history.canRedo,
-      undoCount: this.history.undoCount,
-      redoCount: this.history.redoCount,
-      undoLabel: this.history.undoLabel,
-      redoLabel: this.history.redoLabel,
+      isConnectMode: this.selection.isConnectMode,
+      canInspectDetails: this.canInspectSelectedNode(),
       hasClipboard: this.clipboard.hasContent,
       clipboardKind: this.clipboard.kind,
       clipboardSummary: this.clipboard.hasContent ? this.clipboardTarget() : undefined,
-      pendingAddNode: this.pendingAddNode,
       editingLabel: this.editingLabel,
     })
   }
 
   private handleSelectionBarAction(action: SelectionBarAction): void {
     switch (action) {
-      case 'undo':
-        this.undo()
-        break
-      case 'redo':
-        this.redo()
-        break
       case 'edit':
         this.selection.editSelection()
+        break
+      case 'connect':
+        this.selection.toggleConnectMode()
+        break
+      case 'details':
+        this.openSelectedNodeDetails()
         break
       case 'copy':
         this.copySelection()
@@ -999,17 +1129,21 @@ export class GraphEditor<TNode extends GraphNode = GraphNode> {
       case 'cut':
         this.clipboardActions.cutNodes(this.selection.selectedNodeIds)
         break
+      case 'duplicate':
+        this.duplicateSelection()
+        break
       case 'paste':
         void this.paste()
+        break
+      case 'clear-clipboard':
+        this.clearClipboard()
+        this.setStatus('Clipboard cleared.', { transient: true })
         break
       case 'insert':
         this.selection.insertSelectedEdge()
         break
       case 'delete':
         this.selection.deleteSelection()
-        break
-      case 'add':
-        this.toggleAddNodePlacement()
         break
     }
   }

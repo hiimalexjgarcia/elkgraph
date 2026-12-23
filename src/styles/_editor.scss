@@ -14,8 +14,21 @@
     gap: 0.35rem;
 }
 
+.graph-toolbar--overflow {
+    /* Bootstrap's .flex-wrap utility is !important, so override it when the
+       Priority+ overflow controller is active. */
+    flex-wrap: nowrap !important;
+    overflow: visible;
+}
+
+.graph-toolbar--overflow > * {
+    flex: 0 0 auto;
+}
+
 /* Explicit focus indicators for buttons */
 .graph-toolbar .btn:focus-visible,
+.graph-toolbar__overflow-menu .btn:focus-visible,
+.graph-toolbar__overflow-menu .form-select:focus-visible,
 .graph-zoom-hud .btn:focus-visible {
     outline: 2px solid #0d6efd;
     outline-offset: 2px;
@@ -54,11 +67,92 @@
     background: var(--bs-border-color, #dee2e6);
 }
 
-/* Touch / small-screen targets: keep toolbar buttons and zoom controls at
-   least 44px so they are comfortably tappable. */
+.graph-toolbar__divider[hidden],
+.graph-toolbar__overflow-toggle[hidden] {
+    display: none !important;
+}
+
+/* Priority+ overflow popover (contains secondary toolbar controls & selects). */
+.graph-toolbar__overflow-menu {
+    position: fixed;
+    z-index: 1070;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.375rem;
+    min-width: 13.5rem;
+    max-width: calc(100vw - 1rem);
+    padding: 0.5rem;
+    overflow-y: auto;
+    background: var(--bs-body-bg, #fff);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.5rem;
+    box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.16);
+}
+
+.graph-toolbar__overflow-menu[hidden] {
+    display: none !important;
+}
+
+.graph-toolbar__overflow-menu .graph-toolbar__divider {
+    width: 100%;
+    height: 1px;
+    margin: 0.15rem 0;
+}
+
+.graph-toolbar__overflow-menu .btn-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+}
+
+.graph-toolbar__overflow-menu .btn-group > .btn {
+    border-radius: var(--bs-btn-border-radius, var(--bs-border-radius-sm)) !important;
+    margin-left: 0 !important;
+}
+
+.graph-toolbar__overflow-menu .btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 40px;
+    padding: 0.4rem 0.65rem;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.graph-toolbar__overflow-menu .btn[aria-label]::after {
+    content: attr(aria-label);
+}
+
+.graph-toolbar__overflow-menu label {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 40px;
+}
+
+.graph-toolbar__overflow-menu label .form-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 38px;
+}
+
+/* Touch targets for modal buttons and overflow rows. */
+.graph-editor[data-input-mode="touch"] .graph-toolbar__overflow-menu .btn,
+.graph-editor[data-input-mode="touch"] .graph-toolbar__overflow-menu label .form-select {
+    min-height: 44px;
+}
+
 @media (pointer: coarse), (max-width: 767px) {
-    .graph-toolbar__divider {
-        display: block;
+    .graph-toolbar__overflow-menu .btn,
+    .graph-toolbar__overflow-menu label .form-select {
+        min-height: 44px;
     }
 
     .graph-toolbar .btn {
@@ -86,42 +180,6 @@
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-    }
-}
-
-/* Keep the toolbar on a single horizontally scrollable row on phones so it
-   does not wrap to two rows and steal vertical space from the graph. */
-@media (max-width: 767px) {
-    .graph-toolbar {
-        /* Bootstrap's .flex-wrap utility is !important, so this needs it too. */
-        flex-wrap: nowrap !important;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        /* The fade hint must not dim the last control once the row is scrolled to
-           the end, so leave a matching tail of empty scroll space. */
-        padding-right: 24px;
-        /* Right-edge fade hint that the toolbar scrolls horizontally on phones. */
-        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-        mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-    }
-
-    .graph-toolbar > * {
-        flex: 0 0 auto;
-    }
-
-    /* Keep focus rings visible inside the scrolling row: an outside ring
-       would be clipped by the scroll container, and a single-colour inset
-       ring would vanish on the filled primary button. */
-    .graph-toolbar .btn:focus-visible {
-        outline: none;
-        box-shadow:
-            inset 0 0 0 2px #fff,
-            inset 0 0 0 4px #0d6efd;
-    }
-
-    .graph-toolbar::-webkit-scrollbar {
-        display: none;
     }
 }
 
@@ -165,6 +223,28 @@
     display: none;
 }
 
+.graph-history .btn {
+    position: relative;
+}
+
+.graph-history .btn[data-badge]::after {
+    content: attr(data-badge);
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    min-width: 0.95rem;
+    height: 0.95rem;
+    padding: 0 0.22rem;
+    border-radius: 999px;
+    background: #6c757d;
+    color: #fff;
+    font-size: 0.6rem;
+    font-weight: 600;
+    line-height: 0.95rem;
+    text-align: center;
+    pointer-events: none;
+}
+
 .graph-status-row .graph-history {
     gap: 0.25rem;
     margin-left: 0.5rem;
@@ -180,8 +260,16 @@
     opacity: 0.35;
 }
 
-/* Floating canvas zoom HUD (bottom-left of viewport; top-left on narrow
-   screens so it clears bottom overlays and third-party badges). */
+/* Workspace groups the canvas viewport and contextual selection bar so the bar
+   can switch cleanly between a floating bottom-center pill and a docked footer. */
+.graph-workspace {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Floating canvas zoom HUD: permanently bottom-left across all viewports. */
 .graph-zoom-hud {
     position: absolute;
     left: 0.75rem;
@@ -218,23 +306,15 @@
     font-variant-numeric: tabular-nums;
 }
 
+.graph-editor[data-input-mode="touch"] .graph-zoom-hud .btn {
+    min-width: 44px;
+    min-height: 44px;
+}
+
 @media (pointer: coarse), (max-width: 767px) {
     .graph-zoom-hud .btn {
         min-width: 44px;
         min-height: 44px;
-    }
-}
-
-@media (pointer: coarse) and (min-width: 768px) {
-    .graph-editor:has(.graph-selection-bar:not([hidden])) .graph-zoom-hud {
-        bottom: calc(4.75rem + env(safe-area-inset-bottom));
-    }
-}
-
-@media (max-width: 767px) {
-    .graph-zoom-hud {
-        top: 0.75rem;
-        bottom: auto;
     }
 }
 
@@ -305,10 +385,27 @@
     border-radius: 0.2rem;
 }
 
-@media (hover: none), (pointer: coarse) {
+.graph-context-menu--touch .dropdown-item {
+    min-height: 44px;
+    padding-block: 0.5rem;
+}
+
+@media (pointer: coarse) {
+    .graph-context-menu .dropdown-item {
+        min-height: 44px;
+        padding-block: 0.5rem;
+    }
+}
+
+@media (hover: none) and (pointer: coarse) {
     .graph-context-menu__shortcut {
         display: none;
     }
+}
+
+/* Re-enable shortcut badges if a hardware keyboard is detected on a coarse device. */
+.graph-context-menu:not(.graph-context-menu--touch) .graph-context-menu__shortcut {
+    display: inline-block;
 }
 
 @media (pointer: coarse), (max-width: 767px) {
@@ -323,178 +420,105 @@
         min-height: 24px;
         padding: 0.2rem;
     }
-
-    /* Reserve room for the floating undo/redo controls so they never overlap the
-       selection status. */
-    .graph-status-row--has-undo {
-        padding-right: 7.5rem;
-    }
-
-    /* Float the undo/redo controls so showing them does not change the status
-       row's height and shift the graph. */
-    .graph-history {
-        position: absolute;
-        right: 1rem;
-        top: 50%;
-        transform: translateY(-50%);
-        margin-left: 0;
-    }
-
-    .graph-undo {
-        min-width: 44px;
-        min-height: 44px;
-        padding: 0.25rem 0.5rem;
-    }
 }
 
-/* Touch / small-screen contextual bottom action bar. Hidden on desktop
-   pointer devices, where keyboard shortcuts and the context menu handle
-   clipboard and selection actions. */
+/* Universal contextual selection & clipboard bar.
+   Desktop / wide tablet (>= 992px): floating bottom-center pill with labels.
+   Tablet / compact desktop (768–991px): compact icon-only floating pill.
+   Narrow (< 768px) or short landscape (<= 500px tall): docked flex footer. */
 .graph-selection-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 0.75rem;
+    transform: translateX(-50%);
+    z-index: 1040;
+    display: flex;
+    align-items: center;
+    justify-content: safe center;
+    gap: 0.35rem;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.35rem 0.5rem;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.75rem;
+    box-shadow: 0 0.35rem 1rem rgba(0, 0, 0, 0.14);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.graph-selection-bar[hidden] {
     display: none;
 }
 
-@media (pointer: coarse), (max-width: 767px) {
-    /* Replace the toolbar/status-row history buttons with the bottom bar
-       when the consumer includes #graph-selection-bar. */
-    .graph-editor--has-selection-bar .graph-history {
-        display: none !important;
-        visibility: hidden;
-    }
+.graph-selection-bar::-webkit-scrollbar {
+    display: none;
+}
 
-    .graph-editor--has-selection-bar .graph-history .bi::before {
-        content: none !important;
-    }
+.graph-selection-bar .btn {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0.35rem 0.6rem;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    -webkit-tap-highlight-color: transparent;
+}
 
-    .graph-editor--has-selection-bar .graph-toolbar__divider--history {
-        display: none;
-    }
+.graph-editor[data-input-mode="touch"] .graph-selection-bar .btn {
+    min-width: 44px;
+    min-height: 44px;
+}
 
-    .graph-editor--has-selection-bar .graph-status-row--has-undo {
-        padding-right: 1rem;
-    }
-
-    .graph-selection-bar {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 1040;
-        display: flex;
-        align-items: center;
-        justify-content: safe center;
-        gap: 0.375rem;
-        padding: 0.5rem 0.75rem;
-        padding-left: max(0.75rem, env(safe-area-inset-left));
-        padding-right: max(0.75rem, env(safe-area-inset-right));
-        padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-        background: var(--bs-body-bg, #fff);
-        border-top: 1px solid var(--bs-border-color, #dee2e6);
-        box-shadow: 0 -0.25rem 0.75rem rgba(0, 0, 0, 0.12);
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-    }
-
-    .graph-selection-bar[hidden] {
-        display: none;
-    }
-
-    .graph-selection-bar::-webkit-scrollbar {
-        display: none;
-    }
-
+@media (pointer: coarse) {
     .graph-selection-bar .btn {
-        position: relative;
-        flex: 0 0 auto;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.3rem;
         min-width: 44px;
         min-height: 44px;
-        padding: 0.375rem 0.65rem;
-        white-space: nowrap;
-        font-size: 0.875rem;
-        -webkit-tap-highlight-color: transparent;
-    }
-
-    .graph-selection-bar .btn[data-badge]::after {
-        content: attr(data-badge);
-        position: absolute;
-        top: 2px;
-        right: 3px;
-        min-width: 1rem;
-        height: 1rem;
-        padding: 0 0.25rem;
-        border-radius: 999px;
-        background: #6c757d;
-        color: #fff;
-        font-size: 0.625rem;
-        font-weight: 600;
-        line-height: 1rem;
-        text-align: center;
-        pointer-events: none;
-    }
-
-    .graph-selection-bar .btn.graph-selection-bar__paste--ready {
-        border-color: #0d6efd;
-        color: #0a58ca;
-        background: rgba(13, 110, 253, 0.08);
-    }
-
-    .graph-selection-bar .btn.graph-selection-bar__paste--cut {
-        border-color: #fd7e14;
-        color: #994900;
-        background: rgba(253, 126, 20, 0.12);
-    }
-
-    .graph-selection-bar .btn[hidden] {
-        display: none;
-    }
-
-    .graph-selection-bar .btn:disabled {
-        opacity: 0.35;
-    }
-
-    .graph-selection-bar .btn:focus-visible {
-        outline: none;
-        box-shadow:
-            inset 0 0 0 2px #fff,
-            inset 0 0 0 4px #0d6efd;
     }
 }
 
-@media (max-width: 519px) {
-    .graph-selection-bar {
-        gap: 0.25rem;
-        padding-left: max(0.5rem, env(safe-area-inset-left));
-        padding-right: max(0.5rem, env(safe-area-inset-right));
-    }
-
-    .graph-selection-bar .btn {
-        flex-direction: column;
-        gap: 0.1rem;
-        min-width: 48px;
-        padding: 0.25rem 0.35rem;
-        font-size: 0.6875rem;
-        line-height: 1.1;
-    }
-
-    .graph-selection-bar .btn .bi {
-        font-size: 1rem;
-    }
+.graph-selection-bar .btn.graph-selection-bar__paste--ready {
+    border-color: #0d6efd;
+    color: #0a58ca;
+    background: rgba(13, 110, 253, 0.08);
 }
 
-/* Keyboard shortcuts help panel (toggled with ?) */
+.graph-selection-bar .btn.graph-selection-bar__paste--cut {
+    border-color: #fd7e14;
+    color: #994900;
+    background: rgba(253, 126, 20, 0.12);
+}
+
+.graph-selection-bar .btn[hidden] {
+    display: none;
+}
+
+.graph-selection-bar .btn:disabled {
+    opacity: 0.35;
+}
+
+.graph-selection-bar .btn:focus-visible {
+    outline: none;
+    box-shadow:
+        inset 0 0 0 2px #fff,
+        inset 0 0 0 4px #0d6efd;
+}
+
+/* Shortcuts help panel (anchored inside #graph-viewport). */
 .graph-shortcuts {
     position: absolute;
-    right: 1rem;
-    top: 7.5rem;
+    right: 0.75rem;
+    top: 0.75rem;
     z-index: 1050;
-    width: min(36rem, calc(100vw - 2rem));
-    max-width: calc(100vw - 2rem);
-    max-height: calc(100% - 8.5rem);
+    width: min(36rem, calc(100% - 1.5rem));
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - 1.5rem);
     overflow-y: auto;
     padding: 0.75rem 1rem;
     color: var(--bs-body-color, #212529);
@@ -552,8 +576,7 @@
     line-height: 1.3;
 }
 
-/* Pointer-specific wording: mouse copy on pointer devices, touch copy on
-   touch-first devices. */
+/* Pointer-specific wording driven by InputModalityTracker (with media fallback). */
 .hint-touch {
     display: none;
 }
@@ -562,16 +585,28 @@
     display: none;
 }
 
+.graph-editor[data-input-mode="touch"] .hint-pointer {
+    display: none;
+}
+
+.graph-editor[data-input-mode="touch"] .hint-touch {
+    display: inline;
+}
+
+.graph-editor[data-input-mode="touch"] .graph-shortcuts__touch {
+    display: block;
+}
+
 @media (hover: none), (pointer: coarse) {
-    .hint-pointer {
+    .graph-editor:not([data-input-mode]) .hint-pointer {
         display: none;
     }
 
-    .hint-touch {
+    .graph-editor:not([data-input-mode]) .hint-touch {
         display: inline;
     }
 
-    .graph-shortcuts__touch {
+    .graph-editor:not([data-input-mode]) .graph-shortcuts__touch {
         display: block;
     }
 }
@@ -594,63 +629,11 @@
     display: none;
 }
 
-/* The empty-state action is a primary control on phones: give it a full
-   touch target even though it uses the small button size. */
 .graph-empty-state .btn {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     min-height: 44px;
-}
-
-/* Phones and touch-first devices (including tablets wider than the phone
-   breakpoint) dock the panel to the bottom and cap its height so it never
-   covers the whole canvas. These rules follow the base styles so they win. */
-@media (max-width: 767px), (hover: none), (pointer: coarse) {
-    .graph-shortcuts:not([hidden]) {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .graph-shortcuts {
-        left: 0.75rem;
-        right: 0.75rem;
-        top: auto;
-        bottom: 0.75rem;
-        width: auto;
-        max-width: none;
-        max-height: 40dvh;
-        overflow: auto;
-    }
-
-    .graph-shortcuts__header {
-        order: 0;
-    }
-
-    .graph-shortcuts__touch {
-        order: 1;
-        margin-bottom: 0.5rem;
-        padding-bottom: 0.5rem;
-        border-bottom: 1px solid var(--bs-border-color, #dee2e6);
-    }
-
-    .graph-shortcuts__touch .graph-shortcuts__list {
-        grid-template-columns: 1fr;
-    }
-
-    .graph-shortcuts__hint {
-        order: 3;
-    }
-
-    .graph-shortcuts > .graph-shortcuts__list {
-        order: 2;
-        grid-template-columns: 1fr;
-    }
-
-    .graph-editor:has(.graph-selection-bar:not([hidden])) .graph-shortcuts {
-        bottom: calc(4.75rem + env(safe-area-inset-bottom));
-        max-height: min(40dvh, calc(100dvh - 11rem));
-    }
 }
 
 /* Skip link for keyboard navigation */
@@ -682,19 +665,12 @@
     z-index: 1000 !important;
 }
 
-@media (min-width: 768px) {
-    .graph-toolbar .btn-sm {
-        --bs-btn-padding-y: 0.25rem;
-        --bs-btn-padding-x: 0.5rem;
-        --bs-btn-font-size: 0.875rem;
-        --bs-btn-border-radius: var(--bs-border-radius-sm);
-    }
-}
-
 /* Respect notch / home-indicator safe areas (viewport-fit=cover is set). */
 #graph-editor,
 .graph-editor {
     position: relative;
+    container-type: inline-size;
+    container-name: graph-editor;
 }
 
 .graph-editor [hidden] {
@@ -707,17 +683,6 @@
     content: none !important;
 }
 
-@media (pointer: fine) and (min-width: 768px) {
-    .graph-selection-bar {
-        display: none !important;
-        visibility: hidden;
-    }
-
-    .graph-selection-bar .bi::before {
-        content: none !important;
-    }
-}
-
 @supports (padding: max(0px)) {
     #graph-editor,
     .graph-editor {
@@ -728,8 +693,170 @@
     }
 }
 
-@media (max-height: 480px) and (orientation: landscape) {
-    .graph-toolbar {
+/* Bootstrap-aligned container tiers:
+   - Tablet / compact desktop: 768px – 991px (md)
+   - Mobile / narrow:          <= 767px (< md)
+   - Mobile compact:           <= 575px (xs) */
+@container graph-editor (min-width: 768px) {
+    .graph-toolbar .btn-sm {
+        --bs-btn-padding-y: 0.25rem;
+        --bs-btn-padding-x: 0.5rem;
+        --bs-btn-font-size: 0.875rem;
+        --bs-btn-border-radius: var(--bs-border-radius-sm);
+    }
+}
+
+@container graph-editor (min-width: 768px) and (max-width: 991px) {
+    .graph-selection-bar {
+        gap: 0.25rem;
+        padding: 0.3rem 0.4rem;
+    }
+
+    .graph-selection-bar .btn {
+        min-width: 38px;
+        padding-inline: 0.45rem;
+    }
+
+    .graph-selection-bar .btn span {
+        display: none;
+    }
+}
+
+@container graph-editor (max-width: 767px) {
+    .graph-selection-bar {
+        position: static;
+        transform: none;
+        left: auto;
+        bottom: auto;
+        width: 100%;
+        max-width: none;
+        flex: 0 0 auto;
+        border: 0;
+        border-top: 1px solid var(--bs-border-color, #dee2e6);
+        border-radius: 0;
+        background: var(--bs-body-bg, #fff);
+        backdrop-filter: none;
+        box-shadow: 0 -0.2rem 0.5rem rgba(0, 0, 0, 0.08);
+        padding: 0.45rem max(0.75rem, env(safe-area-inset-right)) max(0.45rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    }
+
+    .graph-selection-bar .btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .graph-selection-bar .btn span {
+        display: inline;
+    }
+
+    /* Give active action/mode messages priority over secondary status chips. */
+    .graph-status-row:has(.graph-action-status:not(:empty)) .graph-selection-status,
+    .graph-status-row:has(.graph-action-status:not(:empty)) .task-progress-status {
+        display: none;
+    }
+
+    .graph-shortcuts:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .graph-shortcuts {
+        left: 0.75rem;
+        right: 0.75rem;
+        top: auto;
+        bottom: 0.75rem;
+        width: auto;
+        max-width: none;
+        max-height: min(65%, calc(100% - 1.5rem));
+        overflow: auto;
+    }
+
+    .graph-shortcuts__header {
+        order: 0;
+    }
+
+    .graph-shortcuts__touch {
+        order: 1;
         margin-bottom: 0.5rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+    }
+
+    .graph-shortcuts__touch .graph-shortcuts__list,
+    .graph-shortcuts > .graph-shortcuts__list {
+        grid-template-columns: 1fr;
+    }
+
+    .graph-shortcuts > .graph-shortcuts__list {
+        order: 2;
+    }
+
+    .graph-shortcuts__hint {
+        order: 3;
+    }
+}
+
+@container graph-editor (max-width: 575px) {
+    .graph-selection-bar {
+        gap: 0.25rem;
+        padding-left: max(0.5rem, env(safe-area-inset-left));
+        padding-right: max(0.5rem, env(safe-area-inset-right));
+    }
+
+    .graph-selection-bar .btn {
+        flex-direction: column;
+        gap: 0.1rem;
+        min-width: 48px;
+        padding: 0.25rem 0.35rem;
+        font-size: 0.6875rem;
+        line-height: 1.1;
+    }
+
+    .graph-selection-bar .btn .bi {
+        font-size: 1rem;
+    }
+}
+
+/* Short landscape phones (<= 500px tall): override wide tiers to docked footer
+   and compact shortcuts sheet so nodes remain visible inside the viewport. */
+@media (max-height: 500px) and (orientation: landscape) {
+    .graph-toolbar {
+        margin-top: 0.5rem !important;
+        margin-bottom: 0.35rem !important;
+    }
+
+    .graph-selection-bar {
+        position: static;
+        transform: none;
+        left: auto;
+        bottom: auto;
+        width: 100%;
+        max-width: none;
+        flex: 0 0 auto;
+        border: 0;
+        border-top: 1px solid var(--bs-border-color, #dee2e6);
+        border-radius: 0;
+        background: var(--bs-body-bg, #fff);
+        backdrop-filter: none;
+        box-shadow: 0 -0.2rem 0.5rem rgba(0, 0, 0, 0.08);
+        padding: 0.35rem max(0.75rem, env(safe-area-inset-right)) max(0.35rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    }
+
+    .graph-selection-bar .btn span {
+        display: inline;
+    }
+
+    .graph-shortcuts {
+        left: 0.75rem;
+        right: 0.75rem;
+        top: auto;
+        bottom: 0.75rem;
+        width: auto;
+        max-width: none;
+        max-height: min(65%, calc(100% - 1.5rem));
+    }
+
+    .graph-shortcuts__list {
+        grid-template-columns: 1fr;
     }
 }

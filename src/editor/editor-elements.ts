@@ -19,10 +19,14 @@ export function requireEditorElement<T extends Element>(
 }
 
 export interface EditorElements {
+  toolbar: HTMLElement | null
+  toolbarOverflowToggle: HTMLButtonElement | null
+  toolbarOverflowMenu: HTMLElement | null
   container: HTMLDivElement
   viewport: HTMLDivElement
   surface: HTMLDivElement
   addNodeButton: HTMLButtonElement
+  multiSelectModeButton: HTMLButtonElement | null
   exportGraphButton: HTMLButtonElement | null
   importGraphButton: HTMLButtonElement | null
   showGraphButton: HTMLButtonElement | null
@@ -34,8 +38,8 @@ export interface EditorElements {
   layoutDirectionIcon: HTMLElement | null
   layoutAlgorithmIcon: HTMLElement | null
   connectModeButton: HTMLButtonElement
-  editSelectedButton: HTMLButtonElement
-  deleteSelectedButton: HTMLButtonElement
+  editSelectedButton: HTMLButtonElement | null
+  deleteSelectedButton: HTMLButtonElement | null
   insertSelectedButton: HTMLButtonElement | null
   zoomInButton: HTMLButtonElement
   zoomOutButton: HTMLButtonElement
@@ -66,10 +70,14 @@ export interface EditorElements {
 export function resolveEditorElements(root: HTMLElement): EditorElements {
   const clipboardStatus = queryEditorElement<HTMLElement>(root, 'clipboard-status', 'graph-clipboard-status')
   return {
+    toolbar: root.querySelector<HTMLElement>('.graph-toolbar'),
+    toolbarOverflowToggle: queryEditorElement(root, 'toolbar-overflow-toggle', 'toolbar-overflow-toggle'),
+    toolbarOverflowMenu: queryEditorElement(root, 'toolbar-overflow-menu', 'toolbar-overflow-menu'),
     container: requireEditorElement(root, 'canvas', 'graph-canvas'),
     viewport: requireEditorElement(root, 'viewport', 'graph-viewport'),
     surface: requireEditorElement(root, 'surface', 'graph-surface'),
     addNodeButton: requireEditorElement(root, 'add-node', 'add-node'),
+    multiSelectModeButton: queryEditorElement(root, 'multi-select-mode', 'multi-select-mode'),
     exportGraphButton: queryEditorElement(root, 'export-graph', 'export-graph'),
     importGraphButton: queryEditorElement(root, 'import-graph', 'import-graph'),
     showGraphButton: queryEditorElement(root, 'show-graph', 'show-graph'),
@@ -81,8 +89,8 @@ export function resolveEditorElements(root: HTMLElement): EditorElements {
     layoutDirectionIcon: queryEditorElement(root, 'layout-direction-icon', 'layout-direction-icon'),
     layoutAlgorithmIcon: queryEditorElement(root, 'layout-algorithm-icon', 'layout-algorithm-icon'),
     connectModeButton: requireEditorElement(root, 'connect-mode', 'connect-mode'),
-    editSelectedButton: requireEditorElement(root, 'edit-selected', 'edit-selected'),
-    deleteSelectedButton: requireEditorElement(root, 'delete-selected', 'delete-selected'),
+    editSelectedButton: queryEditorElement(root, 'edit-selected', 'edit-selected'),
+    deleteSelectedButton: queryEditorElement(root, 'delete-selected', 'delete-selected'),
     insertSelectedButton: queryEditorElement(root, 'insert-selected', 'insert-node-selected'),
     zoomInButton: requireEditorElement(root, 'zoom-in', 'zoom-in'),
     zoomOutButton: requireEditorElement(root, 'zoom-out', 'zoom-out'),

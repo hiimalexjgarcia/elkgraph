@@ -9,8 +9,11 @@ function createHarness(
   options: {
     itemLabel?: string
     coarsePointer?: boolean
+    isTouchMode?: () => boolean
     includeInsertButton?: boolean
+    omitEditDeleteButtons?: boolean
     onBeforeEnterConnectMode?: () => void
+    onModeChange?: () => void
   } = {},
 ) {
   const container = {
@@ -26,8 +29,9 @@ function createHarness(
 
   const buttons = {
     connect: { disabled: false, title: '', setAttribute: () => {}, classList: { toggle: () => false } },
-    edit: { disabled: false },
-    delete: { disabled: false, title: '', setAttribute: () => {} },
+    multiSelect: { disabled: false, title: '', setAttribute: () => {}, classList: { toggle: () => false } },
+    edit: options.omitEditDeleteButtons ? null : { disabled: false },
+    delete: options.omitEditDeleteButtons ? null : { disabled: false, title: '', setAttribute: () => {} },
     insert: options.includeInsertButton === false ? null : { disabled: false },
   } as unknown as GraphSelectionButtons
 
@@ -42,7 +46,9 @@ function createHarness(
     history,
     itemLabel: options.itemLabel,
     coarsePointer: options.coarsePointer,
+    isTouchMode: options.isTouchMode,
     onBeforeEnterConnectMode: options.onBeforeEnterConnectMode,
+    onModeChange: options.onModeChange,
     onStatus,
   })
 
@@ -74,7 +80,7 @@ describe('GraphSelectionController', () => {
     controller.toggleNodeSelection('b')
     expect(controller.selectedNodeIds).toEqual(['a', 'b'])
     expect(controller.selectedNodeId).toBeUndefined()
-    expect(buttons.edit.disabled).toBe(true)
+    expect(buttons.edit?.disabled).toBe(true)
 
     controller.editSelection()
     expect(onStatus).toHaveBeenLastCalledWith('Select a single node to edit its label.')
@@ -179,5 +185,51 @@ describe('GraphSelectionController', () => {
     touch.controller.selectNode('x')
     touch.controller.toggleConnectMode()
     expect(touch.onStatus).toHaveBeenLastCalledWith('Tap a target task or empty area.')
+  })
+
+  it('allows entering connect mode with no selection and supports multi-select mode without Shift', () => {
+    const graph = new Graph(
+      [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      [],
+    )
+    let isTouch = true
+    const onModeChange = vi.fn()
+    const { controller, onStatus } = createHarness(graph, {
+      itemLabel: 'task',
+      isTouchMode: () => isTouch,
+      omitEditDeleteButtons: true,
+      onModeChange,
+    })
+
+    // Enter connect mode with nothing selected -> picks source first
+    controller.toggleConnectMode()
+    expect(controller.isConnectMode).toBe(true)
+    expect(onStatus).toHaveBeenLastCalledWith('Tap a source task to begin connecting.')
+
+    // Entering multi-select mode exits connect mode cleanly
+    controller.toggleMultiSelectMode()
+    expect(controller.isConnectMode).toBe(false)
+    expect(controller.isMultiSelectMode).toBe(true)
+    expect(onStatus).toHaveBeenLastCalledWith('Multi-select on. Tap tasks to toggle selection.')
+    expect(onModeChange).toHaveBeenCalled()
+
+    // Plain clicks toggle nodes in multi-select mode
+    const fakeEvent = { shiftKey: false, composedPath: () => [] } as unknown as MouseEvent
+    controller.handleCanvasClick(fakeEvent, { id: 'a' } as HTMLElementTagNameMap['graph-node'])
+    controller.handleCanvasClick(fakeEvent, { id: 'b' } as HTMLElementTagNameMap['graph-node'])
+    expect(controller.selectedNodeIds).toEqual(['a', 'b'])
+
+    // Clicking empty space preserves selection in multi-select mode
+    controller.handleCanvasClick(fakeEvent)
+    expect(controller.selectedNodeIds).toEqual(['a', 'b'])
+
+    // Dynamic touch -> pointer switch updates prompt wording immediately
+    isTouch = false
+    controller.cancelMultiSelectMode()
+    controller.toggleMultiSelectMode()
+    expect(onStatus).toHaveBeenLastCalledWith('Multi-select on. Click tasks to toggle selection. Press Esc to exit.')
   })
 })

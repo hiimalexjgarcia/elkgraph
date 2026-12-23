@@ -16,16 +16,21 @@ body {
     box-sizing: border-box;
 }
 
+#graph-editor .graph-workspace {
+    flex: 1 1 0%;
+    min-height: 0;
+}
+
 #graph-editor .graph-viewport {
     flex: 1 1 0%;
     height: auto;
-    min-height: 320px;
+    min-height: 0;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
 }
 
-@media (max-height: 480px) and (orientation: landscape) {
+@media (max-height: 500px) and (orientation: landscape) {
     #graph-editor {
         min-height: 0;
     }
@@ -46,48 +51,8 @@ body {
     display: none;
 }
 
-@media (min-width: 768px) and (min-height: 481px), (min-width: 768px) and (orientation: portrait) {
-    html,
-body {
-    height: 100%;
-    margin: 0;
-}
-
-#graph-editor {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    min-height: 430px;
-    box-sizing: border-box;
-}
-
-#graph-editor .graph-viewport {
-    flex: 1 1 0%;
-    height: auto;
-    min-height: 320px;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-}
-
-@media (max-height: 480px) and (orientation: landscape) {
-    #graph-editor {
-        min-height: 0;
-    }
-
-    #graph-editor .graph-viewport {
-        min-height: 0;
-        height: auto;
-    }
-}
-
-.task-progress-status {
-    white-space: nowrap;
-    flex: 0 0 auto;
-    margin-left: 0.5rem;
-}
-
-.github-ribbon {
+@media (min-width: 1024px) and (min-height: 501px), (min-width: 1024px) and (orientation: portrait) {
+    .github-ribbon {
         display: block;
         position: absolute;
         top: 0;
@@ -165,55 +130,8 @@ body {
     }
 }
 
-@media (min-width: 768px) and (min-height: 481px) and (hover: hover) and (pointer: fine), (min-width: 768px) and (orientation: portrait) and (hover: hover) and (pointer: fine) {
-    #graph-editor .graph-shortcuts {
-        top: 9rem;
-        max-height: calc(100% - 10rem);
-    }
-}
-
 @media print {
-    html,
-body {
-    height: 100%;
-    margin: 0;
-}
-
-#graph-editor {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    min-height: 430px;
-    box-sizing: border-box;
-}
-
-#graph-editor .graph-viewport {
-    flex: 1 1 0%;
-    height: auto;
-    min-height: 320px;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-}
-
-@media (max-height: 480px) and (orientation: landscape) {
-    #graph-editor {
-        min-height: 0;
-    }
-
-    #graph-editor .graph-viewport {
-        min-height: 0;
-        height: auto;
-    }
-}
-
-.task-progress-status {
-    white-space: nowrap;
-    flex: 0 0 auto;
-    margin-left: 0.5rem;
-}
-
-.github-ribbon {
+    .github-ribbon {
         display: none;
     }
 }
@@ -410,21 +328,34 @@ graph-node.task-mode .task-progress-slider:active::-moz-range-thumb {
     transform: scale(1.25);
 }
 
+/* On touch input, keep the visual progress fill on the node while hiding the
+   tiny inline slider so tapping small/zoomed-out nodes stays reliable; users
+   scrub progress with the 44px slider inside the Task Details popover. */
+.graph-editor[data-input-mode="touch"] graph-node.task-mode > .task-progress-control {
+    display: none;
+}
+
+.graph-editor[data-input-mode="touch"] graph-node.task-mode.task-ready > .task-checkbox-hit,
+.graph-editor[data-input-mode="touch"] graph-node.task-mode.task-ready > .graph-node-label {
+    height: 100%;
+}
+
+.graph-editor[data-input-mode="touch"] .graph-canvas[data-layout-direction="DOWN"] graph-node.task-mode.task-ready > .graph-endpoint {
+    top: 100%;
+}
+
 @media (pointer: coarse) {
-    graph-node.task-mode > .task-progress-control {
-        height: 18px;
-        bottom: -4px;
+    .graph-editor:not([data-input-mode]) graph-node.task-mode > .task-progress-control {
+        display: none;
     }
 
-    graph-node.task-mode .task-progress-slider::-webkit-slider-thumb {
-        width: 12px;
-        height: 12px;
-        margin-top: -4.5px;
+    .graph-editor:not([data-input-mode]) graph-node.task-mode.task-ready > .task-checkbox-hit,
+    .graph-editor:not([data-input-mode]) graph-node.task-mode.task-ready > .graph-node-label {
+        height: 100%;
     }
 
-    graph-node.task-mode .task-progress-slider::-moz-range-thumb {
-        width: 12px;
-        height: 12px;
+    .graph-editor:not([data-input-mode]) .graph-canvas[data-layout-direction="DOWN"] graph-node.task-mode.task-ready > .graph-endpoint {
+        top: 100%;
     }
 }
 
@@ -507,6 +438,75 @@ graph-node.task-mode.task-complete .graph-node-label {
     graph-node.task-mode .task-checkbox:focus-visible,
     graph-node.task-mode .task-progress-slider:focus-visible {
         outline-color: #0dcaf0;
+    }
+}
+
+/* Touch-friendly task completion & progress controls inside NodeDetailsPopover. */
+.task-details-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.task-details-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    padding: 0 0.25rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.task-details-toggle input[type="checkbox"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    accent-color: #0d6efd;
+    cursor: pointer;
+}
+
+.task-details-toggle input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+}
+
+.task-details-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.task-details-progress[hidden] {
+    display: none;
+}
+
+.task-details-progress__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.task-details-progress__slider {
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    accent-color: #198754;
+    cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+    .task-details-toggle input[type="checkbox"] {
+        accent-color: #6ea8fe;
+    }
+
+    .task-details-progress__header {
+        color: #adb5bd;
+    }
+
+    .task-details-progress__slider {
+        accent-color: #75b798;
     }
 }
 

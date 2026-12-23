@@ -55,6 +55,8 @@ export interface NodeDetailsContent {
   subtitle?: string
   /** Optional accessible dialog name (defaults to `"Node details"`). */
   ariaLabel?: string
+  /** Optional callback to render interactive extra controls (e.g., sliders/checkboxes) inside the card. */
+  renderExtra?: (container: HTMLElement) => void
 }
 
 export interface GraphNodeDetailsPopoverOptions<TNode extends GraphNode = GraphNode> {
@@ -79,20 +81,22 @@ function createDetailsPanel(): HTMLDivElement {
       </button>
     </div>
     <p class="graph-node-details__label"></p>
+    <div class="graph-node-details__extra" hidden></div>
     <button type="button" class="graph-node-details__edit">Edit label</button>
   `
   return panel
 }
 
 /**
- * Touch-friendly details popover for `<graph-node>` elements whose label is
- * visually clipped inside the fixed node box.
+ * Node details popover for `<graph-node>` elements whose label is clipped or
+ * when inspected explicitly from the contextual selection bar / shortcut.
  */
 export class GraphNodeDetailsPopover<TNode extends GraphNode = GraphNode> {
   private readonly touchQuery: string
   private listeners?: AbortController
   private panel?: HTMLDivElement
   private trigger?: GraphNodeElement
+  private lastPointerType?: string
   private disposed = false
 
   constructor(private readonly options: GraphNodeDetailsPopoverOptions<TNode>) {
@@ -111,10 +115,13 @@ export class GraphNodeDetailsPopover<TNode extends GraphNode = GraphNode> {
     this.listeners = listeners
     const { container, host } = this.options
 
+    container.addEventListener('pointerdown', (event) => {
+      this.lastPointerType = event.pointerType
+    }, { capture: true, signal: listeners.signal })
     container.addEventListener('graph-rendered', () => this.hide(), { signal: listeners.signal })
     container.addEventListener('label-edit-start', () => this.hide(), { signal: listeners.signal })
-    // Phones and tablets cannot hover, so tapping a clipped label reveals the
-    // full text instead of relying on the `title` tooltip.
+    // Tapping a clipped label reveals the full text instead of relying on
+    // hover tooltips (including on touchscreen laptops with fine primary pointers).
     container.addEventListener('click', (event) => this.handleContainerClick(event), {
       signal: listeners.signal,
     })
@@ -161,6 +168,17 @@ export class GraphNodeDetailsPopover<TNode extends GraphNode = GraphNode> {
       labelElement.textContent = node.label
     }
 
+    const extraElement = panel.querySelector<HTMLElement>('.graph-node-details__extra')
+    if (extraElement) {
+      extraElement.replaceChildren()
+      if (details?.renderExtra) {
+        extraElement.hidden = false
+        details.renderExtra(extraElement)
+      } else {
+        extraElement.hidden = true
+      }
+    }
+
     this.trigger = element
     panel.hidden = false
     const position = computePopoverPosition(
@@ -199,7 +217,9 @@ export class GraphNodeDetailsPopover<TNode extends GraphNode = GraphNode> {
   }
 
   private handleContainerClick(event: MouseEvent): void {
-    if (!window.matchMedia(this.touchQuery).matches) {
+    const isTouchTap = this.lastPointerType === 'touch'
+    this.lastPointerType = undefined
+    if (!isTouchTap && !window.matchMedia(this.touchQuery).matches) {
       return
     }
     const target = event.target

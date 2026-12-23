@@ -43,10 +43,12 @@ export interface GraphCanvasOptions<TNode extends GraphNode = GraphNode> {
   nodeRole?: string
   /** Singular item noun used for inline-editing accessible labels (defaults to `"node"`). */
   itemLabel?: string
-  /** Optional provider for touch details popover metadata on truncated labels. */
-  getNodeDetails?: (node: TNode, graph: Graph<TNode>) => NodeDetailsContent
-  /** Set to `false` to disable the built-in touch details popover for clipped labels. */
+  /** Optional provider for details popover metadata and extra controls. */
+  getNodeDetails?: (node: TNode, graph: Graph<TNode>, context?: NodeDecorationContext<TNode>) => NodeDetailsContent
+  /** Set to `false` to disable the built-in details popover for nodes. */
   enableNodeDetailsPopover?: boolean
+  /** Reactive touch-modality predicate used for viewport fit-zoom defaults. */
+  isTouchMode?: () => boolean
   /** Called whenever the viewport zoom changes (including silent initial/layout fits). */
   onZoomChange?: (zoom: number, options?: { silent?: boolean }) => void
 }
@@ -120,6 +122,7 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
           this.onStatus(`Zoom ${Math.round(zoom * 100)}%`, { transient: true })
         }
       },
+      options.isTouchMode,
     )
     this.interactions = new GraphInteractionController(container, graph, (element, id) => {
       const node = this.graph.getNode(id)
@@ -159,11 +162,18 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
       history: this.history,
     })
     if (options.enableNodeDetailsPopover !== false) {
+      const getNodeDetails = options.getNodeDetails
       this.detailsPopover = new GraphNodeDetailsPopover<GraphNode>({
         graph,
         container,
         host: viewport,
-        getDetails: options.getNodeDetails as ((node: GraphNode, graph: Graph) => NodeDetailsContent) | undefined,
+        getDetails: getNodeDetails
+          ? (node, currentGraph) => getNodeDetails(
+            node as TNode,
+            currentGraph as Graph<TNode>,
+            this.decorationContext as NodeDecorationContext<TNode>,
+          )
+          : undefined,
       })
     }
     this.transition = new LayoutTransition()
@@ -272,6 +282,19 @@ export class GraphCanvas<TNode extends GraphNode = GraphNode> {
   /** Fit the graph when the node is not fully inside the viewport. */
   revealNode(id: string): void {
     this.revealNodes([id])
+  }
+
+  /** Open the node details popover for `nodeId` if enabled and rendered. */
+  openNodeDetails(nodeId: string): boolean {
+    if (!this.detailsPopover) {
+      return false
+    }
+    const element = this.getNodeElement(nodeId)
+    if (!element) {
+      return false
+    }
+    this.detailsPopover.show(element)
+    return true
   }
 
   /** Re-apply accessible labels, `decorateNode`, and label truncation across rendered nodes. */

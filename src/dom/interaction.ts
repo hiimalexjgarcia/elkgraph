@@ -19,9 +19,9 @@ const nonTextInputTypes = new Set([
 ])
 
 /** Elements that count as "the graph" or viewport overlays for hit-testing empty canvas space. */
-const GRAPH_ELEMENT_SELECTOR = 'graph-node, .graph-endpoint, .graph-edges path[data-edge-id], .graph-zoom-hud, .graph-empty-state, .graph-node-details'
+const GRAPH_ELEMENT_SELECTOR = 'graph-node, .graph-endpoint, .graph-edges path[data-edge-id], .graph-zoom-hud, .graph-empty-state, .graph-node-details, .graph-shortcuts'
 
-const VIEWPORT_OVERLAY_CLASSES = ['graph-zoom-hud', 'graph-empty-state', 'graph-node-details'] as const
+const VIEWPORT_OVERLAY_CLASSES = ['graph-zoom-hud', 'graph-empty-state', 'graph-node-details', 'graph-shortcuts'] as const
 
 /** True when the event path targets a text-entry field (text input/textarea/contenteditable). */
 export function isEditablePath(path: EventTarget[]): boolean {

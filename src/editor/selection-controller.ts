@@ -12,8 +12,9 @@ export type GraphSelection =
 
 export interface GraphSelectionButtons {
   connect: HTMLButtonElement
-  edit: HTMLButtonElement
-  delete: HTMLButtonElement
+  multiSelect?: HTMLButtonElement | null
+  edit?: HTMLButtonElement | null
+  delete?: HTMLButtonElement | null
   insert?: HTMLButtonElement | null
 }
 
@@ -27,19 +28,23 @@ export interface GraphSelectionControllerOptions {
   itemLabel?: string
   itemsLabel?: string
   coarsePointer?: boolean
+  isTouchMode?: () => boolean
   onBeforeEnterConnectMode?: () => void
+  onBeforeEnterMultiSelectMode?: () => void
   onSelectionChange?: (selection: GraphSelection | undefined) => void
+  onModeChange?: () => void
   onSelectionStatus?: (message: string) => void
   onStatus?: (message: string, options?: { transient?: boolean }) => void
 }
 
 /**
- * Owns node/edge selection state, connect mode, and node/edge deletion or
- * edge-insertion edits.
+ * Owns node/edge selection state, connect mode, multi-select mode, and
+ * node/edge deletion or edge-insertion edits.
  */
 export class GraphSelectionController {
   private selection?: GraphSelection
   private connectMode = false
+  private multiSelectMode = false
   private connectSourceId?: string
   private readonly container: HTMLDivElement
   private readonly graph: Graph
@@ -47,9 +52,11 @@ export class GraphSelectionController {
   private readonly buttons: GraphSelectionButtons
   private readonly history: GraphHistory
   private readonly labels: ResolvedEditorLabels
-  private readonly coarsePointer: boolean
+  private readonly isTouchMode: () => boolean
   private readonly onBeforeEnterConnectMode: () => void
+  private readonly onBeforeEnterMultiSelectMode: () => void
   private readonly onSelectionChange: (selection: GraphSelection | undefined) => void
+  private readonly onModeChange: () => void
   private readonly onSelectionStatus: (message: string) => void
   private readonly onStatus: (message: string, options?: { transient?: boolean }) => void
 
@@ -63,15 +70,21 @@ export class GraphSelectionController {
       item: options.itemLabel,
       items: options.itemsLabel,
     })
-    this.coarsePointer = options.coarsePointer ?? false
+    this.isTouchMode = options.isTouchMode ?? (() => options.coarsePointer ?? false)
     this.onBeforeEnterConnectMode = options.onBeforeEnterConnectMode ?? (() => {})
+    this.onBeforeEnterMultiSelectMode = options.onBeforeEnterMultiSelectMode ?? (() => {})
     this.onSelectionChange = options.onSelectionChange ?? (() => {})
+    this.onModeChange = options.onModeChange ?? (() => {})
     this.onSelectionStatus = options.onSelectionStatus ?? (() => {})
     this.onStatus = options.onStatus ?? (() => {})
   }
 
   get isConnectMode(): boolean {
     return this.connectMode
+  }
+
+  get isMultiSelectMode(): boolean {
+    return this.multiSelectMode
   }
 
   get selectionType(): GraphSelection['type'] | undefined {
@@ -154,7 +167,10 @@ export class GraphSelectionController {
 
   clear(): void {
     if (this.connectMode) {
-      this.exitConnectMode()
+      this.exitConnectMode({ silent: true })
+    }
+    if (this.multiSelectMode) {
+      this.exitMultiSelectMode({ silent: true })
     }
     this.setSelection(undefined)
     this.onStatus('')
@@ -166,27 +182,54 @@ export class GraphSelectionController {
     }
   }
 
+  toggleMultiSelectMode(): void {
+    if (this.multiSelectMode) {
+      this.cancelMultiSelectMode()
+      return
+    }
+    if (this.graph.nodes.length === 0) {
+      this.onStatus(`Add a ${this.labels.item} first to select.`, { transient: true })
+      return
+    }
+    this.cancelConnectMode({ silent: true })
+    this.onBeforeEnterMultiSelectMode()
+    this.multiSelectMode = true
+    this.updateMultiSelectModeStatus()
+  }
+
+  cancelMultiSelectMode(options: { silent?: boolean } = {}): boolean {
+    if (!this.multiSelectMode) {
+      return false
+    }
+    this.exitMultiSelectMode(options)
+    if (!options.silent) {
+      this.onStatus('Multi-select off.', { transient: true })
+    }
+    return true
+  }
+
   toggleConnectMode(): void {
     if (this.connectMode) {
       this.cancelConnectMode()
       return
     }
-    if (this.selection?.type !== 'node') {
-      this.onStatus(`Select a ${this.labels.item} first to start connecting.`, { transient: true })
+    if (this.graph.nodes.length === 0) {
+      this.onStatus(`Add a ${this.labels.item} first to connect.`, { transient: true })
       return
     }
-    const sourceId = this.selectedNodeId
-    if (!sourceId) {
+    if (this.selection?.type === 'node' && this.selection.ids.length > 1) {
       this.onStatus(`Select a single ${this.labels.item} to connect.`, { transient: true })
       return
     }
+    this.cancelMultiSelectMode({ silent: true })
     this.onBeforeEnterConnectMode()
     this.connectMode = true
-    this.connectSourceId = sourceId
+    this.connectSourceId = this.selectedNodeId
     this.updateConnectModeStatus()
   }
 
   startConnectMode(sourceId: string): void {
+    this.cancelMultiSelectMode({ silent: true })
     this.onBeforeEnterConnectMode()
     this.connectMode = true
     this.connectSourceId = sourceId
@@ -249,6 +292,9 @@ export class GraphSelectionController {
     })
     for (const node of nodes) {
       this.clearConnectSource(node.id)
+    }
+    if (this.graph.nodes.length === 0) {
+      this.cancelMultiSelectMode({ silent: true })
     }
     this.setSelection(undefined)
     this.onStatus(nodes.length === 1
@@ -321,6 +367,16 @@ export class GraphSelectionController {
       return
     }
 
+    if (this.multiSelectMode) {
+      if (node) {
+        this.toggleNodeSelection(node.id)
+      } else if (edge?.dataset.edgeId) {
+        this.cancelMultiSelectMode({ silent: true })
+        this.selectEdge(edge.dataset.edgeId)
+      }
+      return
+    }
+
     if (node) {
       if (event.shiftKey) {
         this.toggleNodeSelection(node.id)
@@ -345,7 +401,7 @@ export class GraphSelectionController {
     }
 
     if (edge) {
-      const verb = this.coarsePointer ? 'Tap' : 'Click'
+      const verb = this.isTouchMode() ? 'Tap' : 'Click'
       this.onStatus(`${verb} a ${this.labels.item} or an empty area to connect.`)
       return
     }
@@ -377,7 +433,7 @@ export class GraphSelectionController {
     if (!this.connectSourceId) {
       this.connectSourceId = node.id
       this.selectNode(node.id)
-      const message = this.coarsePointer
+      const message = this.isTouchMode()
         ? `Source selected. Tap a target ${this.labels.item} or empty area.`
         : `Source selected. Click a target ${this.labels.item} or empty area. Press Esc to cancel.`
       this.onStatus(message)
@@ -405,6 +461,11 @@ export class GraphSelectionController {
     this.updateConnectModeStatus(options)
   }
 
+  private exitMultiSelectMode(options: { silent?: boolean } = {}): void {
+    this.multiSelectMode = false
+    this.updateMultiSelectModeStatus(options)
+  }
+
   private setSelection(selection: GraphSelection | undefined): void {
     this.selection = selection
     const selectedIds = new Set(selection?.type === 'node' ? selection.ids : [])
@@ -423,16 +484,23 @@ export class GraphSelectionController {
     this.buttons.connect.disabled = isEmpty
     this.buttons.connect.title = isEmpty
       ? `Add a ${item} first to connect`
-      : singleNodeId ? 'Connect (C)' : `Select a ${item}, then connect (C)`
-    this.buttons.edit.disabled = selectedIds.size !== 1
-    this.buttons.delete.disabled = selectedIds.size === 0 && selection?.type !== 'edge'
-    const deleteLabel = selection?.type === 'edge'
-      ? 'Delete edge'
-      : selectedIds.size > 1
-        ? `Delete ${selectedIds.size} ${items}`
-        : `Delete selected ${item} (Delete)`
-    this.buttons.delete.title = deleteLabel
-    this.buttons.delete.setAttribute('aria-label', deleteLabel)
+      : singleNodeId ? 'Connect (C)' : `Connect ${items} (C)`
+    if (this.buttons.multiSelect) {
+      this.buttons.multiSelect.disabled = isEmpty
+    }
+    if (this.buttons.edit) {
+      this.buttons.edit.disabled = selectedIds.size !== 1
+    }
+    if (this.buttons.delete) {
+      this.buttons.delete.disabled = selectedIds.size === 0 && selection?.type !== 'edge'
+      const deleteLabel = selection?.type === 'edge'
+        ? 'Delete edge'
+        : selectedIds.size > 1
+          ? `Delete ${selectedIds.size} ${items}`
+          : `Delete selected ${item} (Delete)`
+      this.buttons.delete.title = deleteLabel
+      this.buttons.delete.setAttribute('aria-label', deleteLabel)
+    }
     if (this.buttons.insert) {
       this.buttons.insert.disabled = selection?.type !== 'edge'
     }
@@ -459,7 +527,7 @@ export class GraphSelectionController {
     // (otherwise non-interactive) endpoints only while connecting.
     this.container.classList.toggle('graph-connect-mode', this.connectMode)
     if (this.connectMode) {
-      const message = this.coarsePointer
+      const message = this.isTouchMode()
         ? this.connectSourceId
           ? `Tap a target ${this.labels.item} or empty area.`
           : `Tap a source ${this.labels.item} to begin connecting.`
@@ -470,6 +538,27 @@ export class GraphSelectionController {
     } else if (!options.silent) {
       this.onStatus('')
     }
+    this.onModeChange()
+  }
+
+  private updateMultiSelectModeStatus(options: { silent?: boolean } = {}): void {
+    const button = this.buttons.multiSelect
+    if (button) {
+      button.setAttribute('aria-pressed', String(this.multiSelectMode))
+      button.classList.toggle('btn-primary', this.multiSelectMode)
+      button.classList.toggle('btn-outline-secondary', !this.multiSelectMode)
+      button.classList.toggle('active', this.multiSelectMode)
+    }
+    this.container.classList.toggle('graph-multi-select-mode', this.multiSelectMode)
+    if (this.multiSelectMode) {
+      const message = this.isTouchMode()
+        ? `Multi-select on. Tap ${this.labels.items} to toggle selection.`
+        : `Multi-select on. Click ${this.labels.items} to toggle selection. Press Esc to exit.`
+      this.onStatus(message)
+    } else if (!options.silent) {
+      this.onStatus('')
+    }
+    this.onModeChange()
   }
 
   private render(): void {
